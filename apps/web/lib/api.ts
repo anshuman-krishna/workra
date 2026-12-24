@@ -9,6 +9,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    // seconds, when the api asks to slow down.
+    readonly retryAfter?: number,
   ) {
     super(message);
   }
@@ -39,6 +41,7 @@ async function failure(res: Response): Promise<ApiError> {
     res.status,
     body?.error.code ?? 'unknown',
     body?.error.message ?? 'something went wrong',
+    Number(res.headers.get('Retry-After')) || undefined,
   );
 }
 

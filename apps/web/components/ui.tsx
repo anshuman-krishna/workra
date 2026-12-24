@@ -268,9 +268,10 @@ export function Loaded<T>({
       </div>
     );
   }
+  const trouble = query.failureReason && `${messageOf(query.failureReason)}. trying again`;
   return (
     <p role="status" className="py-5 text-faded">
-      loading
+      {trouble ?? 'loading'}
     </p>
   );
 }

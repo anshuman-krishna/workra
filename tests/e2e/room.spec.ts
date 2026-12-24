@@ -85,6 +85,24 @@ test('an invite lets one person in, once, and removing them ends it on the spot'
   await expect(guest.getByRole('navigation', { name: 'in this room' })).toHaveCount(0);
 });
 
+test('a page that is asked to slow down waits, and goes on by itself', async ({ page, crew, room }) => {
+  await crew.owner.api('POST', `/rooms/${room.id}/tasks`, { title: 'replace the bulb' });
+  let asked = 0;
+  await page.route(`**/api/v1/rooms/${room.id}/tasks`, async (route) => {
+    const response = await route.fetch();
+    asked += 1;
+    if (asked > 1) return route.fulfill({ response });
+    return route.fulfill({
+      status: 429,
+      headers: { ...response.headers(), 'retry-after': '2' },
+      json: { error: { code: 'rate_limited', message: 'too many requests, slow down' } },
+    });
+  });
+  await signIn(page, crew.owner, `/rooms/${room.id}/tasks`);
+  await expect(page.getByText('too many requests, slow down. trying again')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'replace the bulb, done' })).toBeVisible();
+});
+
 test('tasks move, and an archived room only reads', async ({ page, crew, room, elsewhere }) => {
   await signIn(page, crew.owner, `/rooms/${room.id}/tasks`);
   await page.getByLabel('new task').fill('replace the bulb');
