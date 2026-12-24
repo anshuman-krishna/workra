@@ -75,10 +75,10 @@ jobs:
         run: |
           cp apps/api/.env.example apps/api/.env
           if docker compose config --quiet; then exit 1; fi
-      - name: settings, made the way the readme says
+      - name: settings as the readme has them, for someone coming from version one
         run: |
           cp .env.example .env
-          sed -i "s/^MONGO_PASSWORD=$/&$(openssl rand -hex 24)/" .env
+          sed -i "s/^MONGO_PASSWORD=$/&workra_dev/" .env
           sed -i "s/^ACCESS_TOKEN_SECRET=$/&$(openssl rand -hex 48)/" apps/api/.env
           # something on the runner may already have 80 and 443.
           printf '%s\n' HTTP_PORT=4080 HTTPS_PORT=4443 WEB_ORIGIN=https://localhost:4443 >> .env
@@ -93,17 +93,20 @@ jobs:
             found=$(docker compose run --rm --no-deps -T "$service" find /app -name '.env*')
             test -z "$found" || { echo "$service has $found"; exit 1; }
           done
-      - name: a database with version one's password, moved over with the commands in the readme
+      - name: bring the uploads along and start with version one's database password
         run: |
-          MONGO_PASSWORD=workra_dev docker compose up --detach --wait mongo
-          docker compose exec -T mongo sh -c 'mongodump -u workra -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db workra --archive --gzip' > workra.gz
-          gzip --test workra.gz
           mkdir uploads-v1
           echo kept > uploads-v1/kept.txt
           docker compose run --rm --no-deps -T -v ./uploads-v1:/from:ro api cp -r /from/. /data/uploads
-          new=$(sed -n 's/^MONGO_PASSWORD=//p' .env)
+          docker compose up --detach --wait --wait-timeout 180
+          docker compose exec -T mongo sh -c 'mongodump -u workra -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db workra --archive --gzip' > workra-v1.gz
+          gzip --test workra-v1.gz
+      - name: change that password and start again
+        run: |
+          new=$(openssl rand -hex 24)
           docker compose exec -T mongo mongosh admin -u workra -p workra_dev --eval "db.changeUserPassword('workra', '$new')"
-      - run: docker compose up --detach --wait --wait-timeout 180
+          sed -i "s/^MONGO_PASSWORD=.*/MONGO_PASSWORD=$new/" .env
+          docker compose up --detach --wait --wait-timeout 180
       - name: nothing we wrote runs as root
         run: |
           for service in api web; do
