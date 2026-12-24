@@ -1,40 +1,36 @@
 import { z } from 'zod';
+import { isoDay, isoInstant } from './dates.ts';
 
 export const TASK_STATUSES = ['todo', 'in_progress', 'done'] as const;
 export const taskStatusSchema = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
-const trimmedTitle = z.string().trim().min(1, 'title is required').max(200, 'title too long');
-const trimmedDescription = z.string().trim().max(2000, 'description too long');
-
-const dueDate = z
-  .string()
-  .datetime({ offset: true })
-  .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/));
+const title = z.string().trim().min(1, 'title is required').max(200, 'title too long');
+const description = z.string().trim().max(2000, 'description too long');
+const dueDate = z.union([isoDay, isoInstant]).nullable();
+const assignedTo = z.string().min(1).max(64).nullable();
 
 export const createTaskSchema = z.object({
-  title: trimmedTitle,
-  description: trimmedDescription.optional(),
-  status: taskStatusSchema.optional().default('todo'),
-  assignedTo: z.string().min(1).nullable().optional(),
-  dueDate: dueDate.nullable().optional(),
+  title,
+  description: description.optional(),
+  status: taskStatusSchema.default('todo'),
+  assignedTo: assignedTo.optional(),
+  dueDate: dueDate.optional(),
 });
 
 export const updateTaskSchema = z
   .object({
-    title: trimmedTitle.optional(),
-    description: trimmedDescription.nullable().optional(),
-    status: taskStatusSchema.optional(),
-    assignedTo: z.string().min(1).nullable().optional(),
-    dueDate: dueDate.nullable().optional(),
+    title,
+    description: description.nullable(),
+    status: taskStatusSchema,
+    assignedTo,
+    dueDate,
   })
+  .partial()
   .refine((v) => Object.keys(v).length > 0, { message: 'no fields to update' });
 
-export const listTasksQuerySchema = z.object({
-  status: taskStatusSchema.optional(),
-  assignedTo: z.string().optional(),
-});
+export const listTasksQuerySchema = z.object({ status: taskStatusSchema.optional() });
 
-export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+export type CreateTaskInput = z.input<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;
