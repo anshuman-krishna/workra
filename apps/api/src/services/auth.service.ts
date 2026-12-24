@@ -14,12 +14,11 @@ import { disconnectSessions } from '../realtime/emit.js';
 import { badRequest, conflict, isDuplicateKey, notFound, unauthorized } from '../utils/errors.js';
 import { signAccessToken } from '../utils/jwt.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
-import { randomToken, safeEqual, sha256 } from '../utils/tokens.js';
+import { readRefreshToken, signRefreshToken } from '../utils/tokens.js';
 
 const DAY = 86_400_000;
 const MAX_SESSION_AGE = 90 * DAY;
-// two tabs waking up together both send the old cookie. the slower one gets this long.
-const ROTATION_GRACE = 10_000;
+const REPEAT_WINDOW = 60_000;
 
 interface AuthResult {
   user: PublicUser;
@@ -41,11 +40,9 @@ export function toPublicUser(user: IUser): PublicUser {
 }
 
 async function openSession(user: IUser, userAgent: string | null): Promise<AuthResult> {
-  const secret = randomToken();
   const expiresAt = new Date(Date.now() + env.SESSION_TTL_DAYS * DAY);
   const session = await AuthSession.create({
     userId: user._id,
-    tokenHash: sha256(secret),
     rotatedAt: new Date(),
     expiresAt,
     userAgent: userAgent?.slice(0, 300) ?? null,
@@ -53,7 +50,7 @@ async function openSession(user: IUser, userAgent: string | null): Promise<AuthR
   return {
     user: toPublicUser(user),
     accessToken: signAccessToken(String(user._id), String(session._id)),
-    refreshToken: `${String(session._id)}.${secret}`,
+    refreshToken: signRefreshToken(String(session._id), session.turn),
     refreshExpiresAt: expiresAt,
   };
 }
@@ -80,18 +77,9 @@ export async function login(input: LoginInput, userAgent: string | null = null) 
   return openSession(user, userAgent);
 }
 
-function splitToken(token: string): { sessionId: string; hash: string } | null {
-  const [sessionId, secret, ...rest] = token.split('.');
-  if (!secret || rest.length > 0 || !Types.ObjectId.isValid(sessionId)) return null;
-  return { sessionId, hash: sha256(secret) };
-}
-
-type RefreshResult = Omit<AuthResult, 'refreshToken' | 'refreshExpiresAt'> &
-  Partial<Pick<AuthResult, 'refreshToken' | 'refreshExpiresAt'>>;
-
-export async function refresh(token: string): Promise<RefreshResult> {
-  const presented = splitToken(token);
-  if (!presented) throw unauthorized('invalid refresh token');
+export async function refresh(token: string): Promise<AuthResult> {
+  const presented = readRefreshToken(token);
+  if (!presented) throw unauthorized('signed out');
 
   const now = Date.now();
   const session = await AuthSession.findById(presented.sessionId).lean();
@@ -99,49 +87,35 @@ export async function refresh(token: string): Promise<RefreshResult> {
   const user = await User.findById(session.userId).lean();
   if (!user) throw unauthorized('signed out');
 
-  const accessToken = signAccessToken(String(user._id), String(session._id));
-  const secret = randomToken();
+  const id = String(session._id);
   const expiresAt = new Date(
     Math.min(now + env.SESSION_TTL_DAYS * DAY, session.createdAt.getTime() + MAX_SESSION_AGE),
   );
-
-  // the old hash is part of the filter, so of two requests holding the same token only one
-  // can rotate it.
+  // the turn is part of the filter, so of two requests holding the same token only one can
+  // move it on.
   const { modifiedCount } = await AuthSession.updateOne(
-    { _id: session._id, tokenHash: presented.hash },
-    {
-      $set: {
-        tokenHash: sha256(secret),
-        previousHash: presented.hash,
-        rotatedAt: new Date(now),
-        expiresAt,
-      },
-    },
+    { _id: session._id, turn: presented.turn },
+    { $set: { rotatedAt: new Date(now), expiresAt }, $inc: { turn: 1 } },
   );
-  if (modifiedCount === 1) {
-    return {
-      user: toPublicUser(user),
-      accessToken,
-      refreshToken: `${String(session._id)}.${secret}`,
-      refreshExpiresAt: expiresAt,
-    };
+  if (modifiedCount === 0 && !(await justTraded(session._id, presented.turn, now))) {
+    // this one was traded in a while ago. someone has a copy, and there is no telling which
+    // side is the real one, so the sign-in ends for both.
+    await revoke({ _id: session._id });
+    throw unauthorized('signed out');
   }
+  return {
+    user: toPublicUser(user),
+    accessToken: signAccessToken(String(user._id), id),
+    refreshToken: signRefreshToken(id, presented.turn + 1),
+    refreshExpiresAt: expiresAt,
+  };
+}
 
-  const current = await AuthSession.findById(session._id).lean();
-  const lostTheRace =
-    current?.previousHash &&
-    safeEqual(current.previousHash, presented.hash) &&
-    now - current.rotatedAt.getTime() < ROTATION_GRACE;
-  if (lostTheRace) {
-    // the winning tab already put the new cookie in the jar, so this one only needs an
-    // access token.
-    return { user: toPublicUser(user), accessToken };
-  }
-
-  // a token that was already traded in. someone has a copy, and there is no telling which
-  // side is the real one, so this sign-in ends for both.
-  await revoke({ _id: session._id });
-  throw unauthorized('signed out');
+// two tabs waking up together, or a reload that threw the first answer away. asking again
+// straight after gets the same answer again.
+async function justTraded(id: Types.ObjectId, turn: number, now: number): Promise<boolean> {
+  const current = await AuthSession.findById(id).lean();
+  return current?.turn === turn + 1 && now - current.rotatedAt.getTime() < REPEAT_WINDOW;
 }
 
 async function revoke(filter: { _id: Types.ObjectId } | { userId: Types.ObjectId; _id?: object }) {
@@ -151,14 +125,8 @@ async function revoke(filter: { _id: Types.ObjectId } | { userId: Types.ObjectId
 }
 
 export async function logout(token: string | undefined): Promise<void> {
-  const presented = token ? splitToken(token) : null;
-  if (!presented) return;
-  const session = await AuthSession.findById(presented.sessionId).lean();
-  if (!session) return;
-  const matches = [session.tokenHash, session.previousHash].some(
-    (hash) => hash !== null && safeEqual(hash, presented.hash),
-  );
-  if (matches) await revoke({ _id: session._id });
+  const presented = token ? readRefreshToken(token) : null;
+  if (presented) await revoke({ _id: new Types.ObjectId(presented.sessionId) });
 }
 
 export async function getMe(userId: string): Promise<PublicUser> {

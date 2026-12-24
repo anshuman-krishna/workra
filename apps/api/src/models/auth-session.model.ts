@@ -1,12 +1,11 @@
 import { Schema, model, type Types } from 'mongoose';
 
-// one row per signed-in browser. the refresh token is `<_id>.<secret>` and only the hash of
-// the secret is stored. deleting the row signs that browser out.
+// one row per signed-in browser. the refresh token names the row and a turn, and is only
+// good while the row is on that turn. deleting the row signs that browser out.
 export interface IAuthSession {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
-  tokenHash: string;
-  previousHash: string | null;
+  turn: number;
   rotatedAt: Date;
   expiresAt: Date;
   userAgent: string | null;
@@ -16,8 +15,7 @@ export interface IAuthSession {
 const authSessionSchema = new Schema<IAuthSession>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    tokenHash: { type: String, required: true },
-    previousHash: { type: String, default: null },
+    turn: { type: Number, default: 0 },
     rotatedAt: { type: Date, required: true },
     expiresAt: { type: Date, required: true },
     userAgent: { type: String, default: null, maxlength: 300 },

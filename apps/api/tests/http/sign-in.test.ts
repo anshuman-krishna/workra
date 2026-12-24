@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { AuthSession } from '../../src/models/auth-session.model.js';
 import { User } from '../../src/models/user.model.js';
@@ -44,24 +44,63 @@ describe('the refresh cookie', () => {
   it('never stores the token itself', async () => {
     const user = await newUser();
     const stored = JSON.stringify(await AuthSession.find().lean());
-    expect(stored).not.toContain(user.refreshToken.split('.')[1]);
+    expect(stored).not.toContain(user.refreshToken.split('.')[2]);
   });
 
-  it('lets two tabs refresh at the same moment', async () => {
+  it('gives tabs that refresh at the same moment the same new token', async () => {
     const user = await newUser();
     const results = await Promise.all([1, 2, 3].map(() => refresh(user.refreshToken)));
     expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
-    expect(results.filter((r) => newCookie(r) !== '')).toHaveLength(1);
+    const [first, ...others] = results.map(newCookie);
+    expect(others).toEqual([first, first]);
+    expect((await refresh(first)).status).toBe(200);
+  });
+
+  it('answers again when a reload threw the first answer away', async () => {
+    const user = await newUser();
+    await refresh(user.refreshToken);
+    const second = newCookie(await refresh(user.refreshToken));
+    await backdateRotation(20 * 60_000);
+    expect((await refresh(second)).status).toBe(200);
   });
 
   it('ends the sign-in when an old token comes back later', async () => {
     const user = await newUser();
     const rotated = newCookie(await refresh(user.refreshToken));
-    await backdateRotation(60_000);
+    await backdateRotation(61_000);
 
     expect((await refresh(user.refreshToken)).status).toBe(401);
     expect((await refresh(rotated)).status).toBe(401);
     expect((await me(user.accessToken)).status).toBe(401);
+  });
+
+  it('ends it too when the thief has refreshed several times since', async () => {
+    const user = await newUser();
+    let stolen = user.refreshToken;
+    for (let i = 0; i < 3; i += 1) stolen = newCookie(await refresh(stolen));
+
+    expect((await refresh(user.refreshToken)).status).toBe(401);
+    expect((await refresh(stolen)).status).toBe(401);
+  });
+
+  it('does not let a made up token end the sign-in it names', async () => {
+    const user = await newUser();
+    const [id, , mac] = user.refreshToken.split('.');
+    for (const forged of [`${id}.0.guess`, `${id}.7.${mac}`, `${id}.0.${mac}x`]) {
+      expect((await refresh(forged)).status).toBe(401);
+    }
+    expect((await refresh(user.refreshToken)).status).toBe(200);
+  });
+
+  it('keeps the cookie when it was the database that failed', async () => {
+    const user = await newUser();
+    vi.spyOn(AuthSession, 'updateOne').mockImplementationOnce(() => {
+      throw new Error('connection lost');
+    });
+    const res = await refresh(user.refreshToken);
+    expect(res.status).toBe(500);
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect((await refresh(user.refreshToken)).status).toBe(200);
   });
 
   it('leaves your other devices alone when that happens', async () => {
@@ -70,7 +109,7 @@ describe('the refresh cookie', () => {
     await refresh(user.refreshToken);
     await AuthSession.updateOne(
       { _id: user.refreshToken.split('.')[0] },
-      { $set: { rotatedAt: new Date(Date.now() - 60_000) } },
+      { $set: { rotatedAt: new Date(Date.now() - 61_000) } },
     );
     await refresh(user.refreshToken);
     expect((await refresh(phone.refreshToken)).status).toBe(200);
@@ -79,7 +118,7 @@ describe('the refresh cookie', () => {
   it('refuses expired, malformed and made up tokens', async () => {
     const user = await newUser();
     const [id] = user.refreshToken.split('.');
-    for (const bad of [`${id}.guess`, id, 'x', `${id}.a.b`, 'x.y']) {
+    for (const bad of [`${id}.guess`, id, 'x', `${id}.a.b`, 'x.y', `${id}.-1.x`, `x.0.${id}`]) {
       expect((await refresh(bad)).status).toBe(401);
     }
     await AuthSession.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1000) } });
@@ -111,10 +150,10 @@ describe('signing out', () => {
     expect((await refresh(user.refreshToken)).status).toBe(401);
   });
 
-  it('needs the secret half of the token', async () => {
+  it('needs a token we signed', async () => {
     const user = await newUser();
     const [id] = user.refreshToken.split('.');
-    await request(app).post('/api/v1/auth/logout').set('Cookie', cookie(`${id}.guess`));
+    await request(app).post('/api/v1/auth/logout').set('Cookie', cookie(`${id}.0.guess`));
     expect((await me(user.accessToken)).status).toBe(200);
   });
 

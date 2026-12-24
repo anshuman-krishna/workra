@@ -9,7 +9,7 @@ import {
   signupLimiter,
 } from '../middlewares/limits.js';
 import * as auth from '../services/auth.service.js';
-import { unauthorized } from '../utils/errors.js';
+import { AppError, unauthorized } from '../utils/errors.js';
 
 const COOKIE = 'workra_refresh';
 
@@ -49,10 +49,11 @@ authRoutes.post('/refresh', refreshLimiter, async (req, res) => {
   if (typeof token !== 'string') throw unauthorized('not signed in');
   try {
     const { user, accessToken, refreshToken, refreshExpiresAt } = await auth.refresh(token);
-    if (refreshToken && refreshExpiresAt) setCookie(res, refreshToken, refreshExpiresAt);
+    setCookie(res, refreshToken, refreshExpiresAt);
     res.json({ user, accessToken });
   } catch (err) {
-    res.clearCookie(COOKIE, cookieOptions);
+    // only when the token was refused. a database hiccup is no reason to sign anyone out.
+    if (err instanceof AppError) res.clearCookie(COOKIE, cookieOptions);
     throw err;
   }
 });
