@@ -60,3 +60,7 @@ pids
 
 # written by next
 next-env.d.ts
+
+# the browser run
+playwright-report
+test-results

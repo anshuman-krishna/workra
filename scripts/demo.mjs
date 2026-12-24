@@ -10,7 +10,7 @@ const env = {
 };
 
 const children = [
-  spawn('npx', ['tsx', 'scripts/demo.ts'], {
+  spawn('npx', ['tsx', 'scripts/demo.ts', 'tsx', 'src/server.ts'], {
     cwd: 'apps/api',
     env: { ...env, PORT: api },
     stdio: 'inherit',

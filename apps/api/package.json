@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "typecheck": "tsc --noEmit",
-    "build": "esbuild src/server.ts --bundle --platform=node --target=node22 --format=esm --packages=external --alias:@workra/shared=../../packages/shared/src/index.ts --outdir=dist --sourcemap",
+    "build": "esbuild src/server.ts scripts/make-admin.ts --bundle --platform=node --target=node22 --format=esm --packages=external --alias:@workra/shared=../../packages/shared/src/index.ts --outdir=dist --entry-names=[name] --sourcemap",
     "start": "NODE_ENV=production node --enable-source-maps dist/server.js",
     "test": "vitest run",
     "seed": "tsx scripts/seed.ts",
