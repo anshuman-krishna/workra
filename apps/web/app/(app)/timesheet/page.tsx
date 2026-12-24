@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { EntryDialog } from '@/components/entry-dialog';
 import { EntryList } from '@/components/entry-list';
-import { Button, Empty, Loaded, PageHead } from '@/components/ui';
+import { Button, Empty, Loaded, PageHead, Wide } from '@/components/ui';
 import { WithTime } from '@/components/with-time';
 import { download, query as params } from '@/lib/api';
 import { formatDuration, longDay, shortDay, today, weekday, zone } from '@/lib/format';
@@ -117,9 +117,8 @@ function Grid({
   );
   const cell = (ms: number) => (ms > 0 ? formatDuration(ms) : '');
   return (
-    <div className="overflow-x-auto">
+    <Wide label="hours per room and day">
       <table className="figures w-full min-w-[46rem] table-fixed">
-        <caption className="sr-only">hours per room and day</caption>
         <thead>
           <tr className="border-b border-ink text-left">
             <th scope="col" className="sticky left-0 w-[24%] bg-paper py-2 font-medium">
@@ -180,6 +179,6 @@ function Grid({
           </tr>
         </tfoot>
       </table>
-    </div>
+    </Wide>
   );
 }

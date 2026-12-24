@@ -56,47 +56,55 @@ function Rooms() {
   );
 }
 
-const RoomTable = ({ rooms }: { rooms: PublicRoom[] }) => (
-  <table className="w-full">
-    <thead>
-      <tr className="border-b border-ink text-left">
-        <th scope="col" className="py-2 font-medium">
-          name
-        </th>
-        <th scope="col" className="py-2 font-medium max-sm:hidden">
-          you are
-        </th>
-        <th scope="col" className="py-2 text-right font-medium">
-          people
-        </th>
-        <th scope="col" className="py-2 text-right font-medium">
-          rate
-        </th>
-      </tr>
-    </thead>
-    <tbody className="figures">
-      {rooms.map((room) => (
-        <tr key={room.id} className="relative border-b border-rule hover:bg-shade">
-          <th scope="row" className="py-4 pr-4 text-left font-heading text-lg font-semibold">
-            <Link href={`/rooms/${room.id}`} className="after:absolute after:inset-0">
-              {room.name}
-            </Link>
+const RoomTable = ({ rooms }: { rooms: PublicRoom[] }) => {
+  // only an owner is told the rate.
+  const owned = rooms.some((r) => r.billing);
+  return (
+    <table className="w-full">
+      <thead>
+        <tr className="border-b border-ink text-left">
+          <th scope="col" className="py-2 font-medium">
+            name
           </th>
-          <td className="py-4 text-faded max-sm:hidden">{room.role}</td>
-          <td className="py-4 text-right">{room.memberCount}</td>
-          <td className="py-4 text-right">
-            {room.billing?.hourlyRate && (
-              <>
-                {formatMoney(room.billing.hourlyRate, room.billing.currency)}
-                <span className="max-sm:hidden"> an hour</span>
-              </>
-            )}
-          </td>
+          <th scope="col" className="py-2 font-medium max-sm:hidden">
+            you are
+          </th>
+          <th scope="col" className="py-2 text-right font-medium">
+            people
+          </th>
+          {owned && (
+            <th scope="col" className="py-2 text-right font-medium">
+              rate
+            </th>
+          )}
         </tr>
-      ))}
-    </tbody>
-  </table>
-);
+      </thead>
+      <tbody className="figures">
+        {rooms.map((room) => (
+          <tr key={room.id} className="relative border-b border-rule hover:bg-shade">
+            <th scope="row" className="py-4 pr-4 text-left font-heading text-lg font-semibold">
+              <Link href={`/rooms/${room.id}`} className="after:absolute after:inset-0">
+                {room.name}
+              </Link>
+            </th>
+            <td className="py-4 text-faded max-sm:hidden">{room.role}</td>
+            <td className="py-4 text-right">{room.memberCount}</td>
+            {owned && (
+              <td className="py-4 text-right">
+                {room.billing && room.billing.hourlyRate !== null && (
+                  <>
+                    {formatMoney(room.billing.hourlyRate, room.billing.currency)}
+                    <span className="max-sm:hidden"> an hour</span>
+                  </>
+                )}
+              </td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+};
 
 function NewRoom({ onClose }: { onClose: () => void }) {
   const router = useRouter();

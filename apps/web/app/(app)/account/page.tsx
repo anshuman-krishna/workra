@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Button, FormError, Input, Loaded, PageHead, Section, TextArea } from '@/components/ui';
 import { api, messageOf } from '@/lib/api';
 import { signedOut, useAuth } from '@/lib/auth';
+import { browserOf } from '@/lib/browser';
 import { useForm } from '@/lib/form';
 import { dayOf, relativeDay, timeOf } from '@/lib/format';
 import { devicesQuery, meQuery, useAction } from '@/lib/queries';
@@ -119,14 +120,6 @@ function Password() {
       </form>
     </Section>
   );
-}
-
-function browserOf(agent: string | null): string {
-  if (!agent) return 'unknown browser';
-  const browser = /(Firefox|Edg|OPR|Chrome|Safari)\//.exec(agent)?.[1] ?? 'a browser';
-  const system = /(iPhone|iPad|Android|Mac OS X|Windows|Linux)/.exec(agent)?.[1];
-  const names: Record<string, string> = { Edg: 'Edge', OPR: 'Opera', 'Mac OS X': 'macOS' };
-  return [names[browser] ?? browser, system && (names[system] ?? system)].filter(Boolean).join(' on ');
 }
 
 function Devices() {

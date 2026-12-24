@@ -53,7 +53,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       // an active socket is already retrying on its own.
       if (!socket.active) redial();
     });
-    socket.on('user:changed', () => void queries.invalidateQueries({ queryKey: ['me'] }));
+    socket.on('user:changed', ({ topic }) => {
+      void queries.invalidateQueries({ queryKey: ['me'] });
+      // let into a room, taken out of one, or given another role in it.
+      if (topic === 'rooms') void queries.invalidateQueries({ queryKey: ['room'] });
+    });
     socket.on('room:changed', ({ roomId, topic }) => {
       void queries.invalidateQueries({
         queryKey: topic === 'messages' ? ['room', roomId, 'messages'] : ['room', roomId],

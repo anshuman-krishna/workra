@@ -1,5 +1,6 @@
 import { formatMoney, type SharedReport } from '@workra/shared';
 import { formatDuration, fullDay, shortDay, timeOf } from '@/lib/format';
+import { Wide } from './ui';
 
 const Details = ({ label, text }: { label: string; text: string }) => (
   <div>
@@ -36,7 +37,7 @@ export function Statement({ report }: { report: SharedReport }) {
 
       {report.note && <p className="mb-10 max-w-[65ch] whitespace-pre-line text-lg">{report.note}</p>}
 
-      <div className="overflow-x-auto">
+      <Wide label="the hours">
         <table className="figures w-full">
           <thead>
             <tr className="border-b border-ink text-left text-sm">
@@ -120,7 +121,7 @@ export function Statement({ report }: { report: SharedReport }) {
             </tr>
           </tfoot>
         </table>
-      </div>
+      </Wide>
 
       {report.completedTasks.length > 0 && (
         <section className="mt-12">

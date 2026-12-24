@@ -3,7 +3,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { AdminRoom, AdminStats, AdminUser, Page } from '@workra/shared';
 import { useState, type ReactNode } from 'react';
-import { Button, Loaded, PageHead, Section } from '@/components/ui';
+import { Button, Loaded, PageHead, Section, Wide } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dayOf, fullDay } from '@/lib/format';
 
@@ -75,7 +75,7 @@ function Paged<T extends { id: string }>({
       <Loaded query={query}>
         {({ items, pages, total }) => (
           <>
-            <div className="overflow-x-auto">
+            <Wide label={title}>
               <table className="figures w-full">
                 <thead>
                   <tr className="border-b border-rule text-left text-sm text-faded">
@@ -98,7 +98,7 @@ function Paged<T extends { id: string }>({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Wide>
             {pages > 1 && (
               <div className="mt-4 flex items-center gap-4">
                 <Button onClick={() => setPage(page - 1)} disabled={page <= 1}>

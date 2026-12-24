@@ -10,7 +10,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
-import { messageOf } from '@/lib/api';
+import { ApiError, messageOf } from '@/lib/api';
 import { buttonClass, type Look } from './button-class';
 
 export function Button({
@@ -225,6 +225,13 @@ export function Section({
   );
 }
 
+// for tables that are wider than a phone. it takes focus, so the arrow keys scroll it too.
+export const Wide = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto">
+    {children}
+  </div>
+);
+
 export const Empty = ({ children }: { children: ReactNode }) => (
   <p className="max-w-[60ch] py-5 text-faded">{children}</p>
 );
@@ -236,7 +243,9 @@ export function Loaded<T>({
   query: UseQueryResult<T>;
   children: (data: T) => ReactNode;
 }) {
-  if (query.data !== undefined) return children(query.data);
+  // when the answer turns into a no, what was loaded before it isn't theirs to see any more.
+  const refused = query.error instanceof ApiError && [403, 404].includes(query.error.status);
+  if (query.data !== undefined && !refused) return children(query.data);
   if (query.isError) {
     return (
       <div role="alert" className="py-5">

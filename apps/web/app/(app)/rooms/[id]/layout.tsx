@@ -5,7 +5,9 @@ import clsx from 'clsx';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { Loaded } from '@/components/ui';
+import { buttonClass } from '@/components/button-class';
+import { Loaded, PageHead } from '@/components/ui';
+import { ApiError } from '@/lib/api';
 import { roomQuery } from '@/lib/queries';
 import { useRoomUpdates } from '@/lib/realtime';
 import { RoomContext } from '@/lib/room';
@@ -17,6 +19,8 @@ export default function RoomLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   const query = useQuery(roomQuery(id));
   useRoomUpdates(id);
+
+  if (query.error instanceof ApiError && query.error.status === 403) return <NotYours />;
 
   const base = `/rooms/${id}`;
   return (
@@ -52,3 +56,13 @@ export default function RoomLayout({ children }: { children: ReactNode }) {
     </Loaded>
   );
 }
+
+const NotYours = () => (
+  <div className="max-w-[60ch]">
+    <PageHead title="not one of your rooms" />
+    <p>the link is wrong, or its owner took you out of it.</p>
+    <Link href="/rooms" className={buttonClass('line', 'mt-8')}>
+      your rooms
+    </Link>
+  </div>
+);
