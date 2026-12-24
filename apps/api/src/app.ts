@@ -59,7 +59,7 @@ export function createApp(): Express {
     cors({
       origin: env.WEB_ORIGIN,
       credentials: true,
-      exposedHeaders: ['Content-Disposition'],
+      exposedHeaders: ['Content-Disposition', 'Retry-After'],
       maxAge: 600,
     }),
   );

@@ -64,7 +64,7 @@ npm start -w @workra/web                  # port 3000
 - put https in front. the sign-in cookie is only sent over it.
 - `WEB_ORIGIN` is the address people type, to the letter. the api takes sign-ins from nowhere else.
 - both apps have to be on one site, like `app.example.com` and `api.example.com`. or give them one address and let the proxy send `/api/*` and `/socket.io/*` to the api, as the `Caddyfile` does. then leave `NEXT_PUBLIC_API_URL` out.
-- behind a proxy, set `TRUST_PROXY=1`. otherwise all your visitors share the limits of one.
+- behind a proxy, set `TRUST_PROXY=1`. otherwise everyone signing in looks like one visitor, and their wrong passwords are added up.
 - uploads go to `apps/api/uploads`, or to s3, r2 or minio with `STORAGE_DRIVER=s3`.
 
 every setting is in `apps/api/.env.example` with its default.

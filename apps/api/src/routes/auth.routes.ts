@@ -5,6 +5,7 @@ import { sameOrigin } from '../middlewares/auth.js';
 import {
   loginAccountLimiter,
   loginIpLimiter,
+  loginLimiter,
   refreshLimiter,
   signupLimiter,
 } from '../middlewares/limits.js';
@@ -37,7 +38,7 @@ authRoutes.post('/signup', signupLimiter, async (req, res) => {
   res.status(201).json({ user: result.user, accessToken: result.accessToken });
 });
 
-authRoutes.post('/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
+authRoutes.post('/login', loginLimiter, loginIpLimiter, loginAccountLimiter, async (req, res) => {
   const input = loginSchema.parse(req.body);
   const result = await auth.login(input, req.get('user-agent'));
   setCookie(res, result.refreshToken, result.refreshExpiresAt);

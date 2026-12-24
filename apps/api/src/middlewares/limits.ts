@@ -1,11 +1,22 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { verifyAccessToken } from '../utils/jwt.js';
 import { logger } from '../utils/logger.js';
 
 const MINUTE = 60_000;
 
 const byIp = (req: Request) => ipKeyGenerator(req.ip ?? '');
 const byUser = (req: Request) => req.userId;
+
+// whoever is signed in has a budget of their own, or a busy office would run out of one.
+// the signature is enough to tell who it is. whether they may come in is checked later.
+function byPerson(req: Request): string {
+  try {
+    return verifyAccessToken(req.headers.authorization?.slice('Bearer '.length) ?? '').userId;
+  } catch {
+    return byIp(req);
+  }
+}
 
 interface Limit {
   name: string;
@@ -38,7 +49,12 @@ function limiter({ name, windowMs, limit, key, message, failuresOnly = false }: 
 
 const tooManyTries = 'too many attempts. wait fifteen minutes and try again.';
 
-export const globalLimiter = limiter({ name: 'global', windowMs: MINUTE, limit: 600, key: byIp });
+export const globalLimiter = limiter({
+  name: 'global',
+  windowMs: MINUTE,
+  limit: 600,
+  key: byPerson,
+});
 
 export const signupLimiter = limiter({
   name: 'signup',
@@ -46,6 +62,9 @@ export const signupLimiter = limiter({
   limit: 20,
   key: byIp,
 });
+
+// however it ends: checking the right password is as much work as checking a wrong one.
+export const loginLimiter = limiter({ name: 'login', windowMs: MINUTE, limit: 30, key: byIp });
 
 // two nets for password guessing: one address trying many accounts, and many addresses
 // trying one account. only failures count.
@@ -72,7 +91,6 @@ export const passwordLimiter = limiter({
   limit: 10,
   key: byUser,
   message: tooManyTries,
-  failuresOnly: true,
 });
 
 // every page load refreshes once, and a whole office can share an address. so only refused
