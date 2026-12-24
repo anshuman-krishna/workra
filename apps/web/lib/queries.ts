@@ -1,12 +1,14 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
   ActiveSessionResponse,
+  ActivityCategory,
   DashboardCalendarDay,
   Device,
   DraftResponse,
   InvitePreview,
   MeResponse,
   PendingInvite,
+  PersonHours,
   PublicActivity,
   PublicFile,
   PublicMessage,
@@ -102,6 +104,28 @@ export const sessionsQuery = (id: string) =>
       (await api<{ sessions: PublicSession[] }>('GET', `/rooms/${id}/sessions?limit=200`)).sessions,
   });
 
+// one day of a room, as the clock here has it.
+export const daySessionsQuery = (id: string, day: string) =>
+  queryOptions({
+    queryKey: ['room', id, 'sessions', day],
+    queryFn: async () => {
+      const from = new Date(`${day}T00:00`).toISOString();
+      const to = new Date(`${day}T23:59:59.999`).toISOString();
+      return (
+        await api<{ sessions: PublicSession[] }>(
+          'GET',
+          `/rooms/${id}/sessions${query({ from, to, limit: 200 })}`,
+        )
+      ).sessions.reverse();
+    },
+  });
+
+export const hoursQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['room', id, 'hours'],
+    queryFn: async () => (await api<{ hours: PersonHours[] }>('GET', `/rooms/${id}/hours`)).hours,
+  });
+
 export const changesQuery = (sessionId: string) =>
   queryOptions({
     queryKey: ['me', 'changes', sessionId],
@@ -113,6 +137,13 @@ export const tasksQuery = (id: string) =>
   queryOptions({
     queryKey: ['room', id, 'tasks'],
     queryFn: async () => (await api<{ tasks: PublicTask[] }>('GET', `/rooms/${id}/tasks`)).tasks,
+  });
+
+export const taskTimeQuery = (roomId: string, taskId: string) =>
+  queryOptions({
+    queryKey: ['room', roomId, 'task-time', taskId],
+    queryFn: async () =>
+      (await api<{ sessions: PublicSession[] }>('GET', `/tasks/${taskId}/sessions`)).sessions,
   });
 
 export const filesQuery = (id: string) =>
@@ -128,12 +159,16 @@ export const versionsQuery = (fileId: string) =>
       (await api<{ versions: PublicFile[] }>('GET', `/files/${fileId}/versions`)).versions,
   });
 
-export const activityQuery = (id: string, limit: number) =>
+export const activityQuery = (id: string, limit: number, category?: ActivityCategory) =>
   queryOptions({
-    queryKey: ['room', id, 'activity', limit],
+    queryKey: ['room', id, 'activity', limit, category],
     queryFn: async () =>
-      (await api<{ activity: PublicActivity[] }>('GET', `/rooms/${id}/activity?limit=${limit}`))
-        .activity,
+      (
+        await api<{ activity: PublicActivity[] }>(
+          'GET',
+          `/rooms/${id}/activity${query({ limit, category })}`,
+        )
+      ).activity,
   });
 
 export const fetchMessages = async (id: string, before?: string) =>
@@ -147,14 +182,14 @@ export const roomCalendarQuery = (id: string, from: string, to: string) =>
       api<RoomCalendarResponse>('GET', `/rooms/${id}/calendar${query({ from, to, tz: zone() })}`),
   });
 
-export const reportQuery = (id: string, from: string, to: string) =>
+export const reportQuery = (id: string, from: string, to: string, userId?: string) =>
   queryOptions({
-    queryKey: ['room', id, 'report', from, to],
+    queryKey: ['room', id, 'report', from, to, userId],
     queryFn: async () =>
       (
         await api<{ report: ReportResponse }>(
           'GET',
-          `/rooms/${id}/report${query({ from, to, tz: zone() })}`,
+          `/rooms/${id}/report${query({ from, to, tz: zone(), userId })}`,
         )
       ).report,
   });

@@ -51,7 +51,7 @@ const VERBS: Record<ActivityType, string> = {
   file_uploaded: 'uploaded a file',
   file_versioned: 'uploaded a new version',
   file_deleted: 'deleted a file',
-  message_sent: 'wrote',
+  message_sent: 'sent a message',
   event_created: 'scheduled',
   event_deleted: 'removed',
 };
@@ -65,7 +65,8 @@ function describe({ type, metadata: m = {} }: IActivityLog): Pick<
     typeof m.from === 'string' && typeof m.to === 'string'
       ? `${fullDay(m.from)} to ${fullDay(m.to)}`
       : null,
-    typeof m.duration === 'number' ? formatDuration(m.duration) : null,
+    // the space must not break: "1h" and "14m" on two lines read as two things.
+    typeof m.duration === 'number' ? formatDuration(m.duration).replace(' ', '\u00a0') : null,
     typeof m.version === 'number' ? `version ${m.version}` : null,
   ].filter((part) => typeof part === 'string' && part !== '');
   return {

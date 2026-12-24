@@ -307,6 +307,8 @@ export interface ReportShare {
   id: string;
   from: string;
   to: string;
+  // whose time it shows, null for everybody's.
+  person: string | null;
   includeAmounts: boolean;
   createdAt: string;
   expiresAt: string;

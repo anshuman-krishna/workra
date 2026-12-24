@@ -145,6 +145,15 @@ describe('sockets', () => {
     expect(realNow() - now).toBeLessThan(5000);
   });
 
+  it('tells you when your role changes, wherever you are in the app', async () => {
+    const { owner, roomId } = await newRoom();
+    const member = await addMember(owner.id, roomId);
+    const socket = await connect(member.accessToken);
+    const change = new Promise((resolve) => socket.once('user:changed', resolve));
+    await roomService.setMemberRole(owner.id, roomId, member.id, 'client');
+    expect(await change).toEqual({ topic: 'rooms' });
+  });
+
   it('tells your other tabs when a timer starts', async () => {
     const { owner, roomId } = await newRoom();
     const socket = await connect(owner.accessToken);

@@ -6,14 +6,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '@/lib/auth';
+import { usePages } from '@/lib/hooks';
 import { RealtimeProvider } from '@/lib/realtime';
 import { resume, useSession } from '@/lib/session';
 import { Clock } from './clock';
 import { Palette } from './palette';
 import { Button } from './ui';
 import { Wordmark } from './wordmark';
-
-const PAGES = ['today', 'timesheet', 'calendar', 'rooms'];
 
 const onMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -54,6 +53,7 @@ export function Shell({ children }: { children: ReactNode }) {
 function Frame({ children }: { children: ReactNode }) {
   const path = usePathname();
   const user = useAuth((s) => s.user);
+  const pages = usePages();
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
@@ -67,7 +67,6 @@ function Frame({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const pages = user?.role === 'admin' ? [...PAGES, 'admin'] : PAGES;
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -83,9 +82,12 @@ function Frame({ children }: { children: ReactNode }) {
           </Link>
           <nav
             aria-label="pages"
-            className="flex gap-x-5 max-sm:order-last max-sm:w-full max-sm:justify-between max-sm:pb-3 sm:gap-x-6"
+            className={clsx(
+              'flex gap-x-5 max-sm:order-last max-sm:w-full max-sm:pb-3 sm:gap-x-6',
+              !pages && 'invisible',
+            )}
           >
-            {pages.map((page) => {
+            {(pages ?? ['today']).map((page) => {
               const here = path === `/${page}` || path.startsWith(`/${page}/`);
               return (
                 <Link

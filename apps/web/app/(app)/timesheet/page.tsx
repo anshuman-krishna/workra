@@ -8,14 +8,18 @@ import { Suspense, useState } from 'react';
 import { EntryDialog } from '@/components/entry-dialog';
 import { EntryList } from '@/components/entry-list';
 import { Button, Empty, Loaded, PageHead } from '@/components/ui';
+import { WithTime } from '@/components/with-time';
 import { download, query as params } from '@/lib/api';
 import { formatDuration, longDay, shortDay, today, weekday, zone } from '@/lib/format';
+import { useMayChange, useWorkRooms } from '@/lib/hooks';
 import { timesheetQuery, useAction } from '@/lib/queries';
 
 export default function Page() {
   return (
     <Suspense>
-      <Timesheet />
+      <WithTime>
+        <Timesheet />
+      </WithTime>
     </Suspense>
   );
 }
@@ -31,6 +35,8 @@ function Timesheet() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
 
   const query = useQuery(timesheetQuery(from, to));
+  const mayAdd = Boolean(useWorkRooms()?.length);
+  const mayChange = useMayChange();
   const [open, setOpen] = useState<{ entry?: TimesheetEntry; day?: string }>();
   const csv = useAction(() =>
     download('GET', `/users/me/timesheet.csv${params({ from, to, tz: zone() })}`),
@@ -51,17 +57,23 @@ function Timesheet() {
         <Button onClick={() => csv.mutate()} disabled={csv.isPending}>
           csv
         </Button>
-        <Button look="solid" onClick={() => setOpen({})}>
-          add time
-        </Button>
+        {mayAdd && (
+          <Button look="solid" onClick={() => setOpen({})}>
+            add time
+          </Button>
+        )}
       </PageHead>
       <Loaded query={query}>
         {({ entries }) => (
           <>
-            <Grid days={days} entries={entries} onAdd={(day) => setOpen({ day })} />
+            <Grid
+              days={days}
+              entries={entries}
+              onAdd={mayAdd ? (day) => setOpen({ day }) : undefined}
+            />
             <div className="mt-14 space-y-10">
               {entries.length === 0 && (
-                <Empty>nothing logged this week. run the timer, or add time by hand.</Empty>
+                <Empty>nothing logged this week.</Empty>
               )}
               {days.map((day) => {
                 const mine = entries.filter((e) => e.day === day);
@@ -75,7 +87,7 @@ function Timesheet() {
                     <EntryList
                       entries={mine}
                       onOpen={(e) =>
-                        e.endTime ? () => setOpen({ entry: { ...e, day, roomName: '' } }) : undefined
+                        mayChange(e) ? () => setOpen({ entry: { ...e, day, roomName: '' } }) : undefined
                       }
                     />
                   </section>
@@ -97,7 +109,7 @@ function Grid({
 }: {
   days: string[];
   entries: TimesheetEntry[];
-  onAdd: (day: string) => void;
+  onAdd?: (day: string) => void;
 }) {
   const now = today();
   const rooms = [...new Map(entries.map((e) => [e.roomId, e.roomName]))].sort((a, b) =>
@@ -115,17 +127,20 @@ function Grid({
             </th>
             {days.map((day) => (
               <th key={day} scope="col" className="py-2 text-right font-medium">
-                <button
-                  type="button"
-                  disabled={day > now}
-                  onClick={() => onAdd(day)}
-                  aria-label={`add time on ${longDay(day)}`}
-                  className="enabled:hover:underline disabled:text-faded"
-                >
-                  <span className={clsx(day === now && 'marked')}>
+                {onAdd && day <= now ? (
+                  <button
+                    type="button"
+                    onClick={() => onAdd(day)}
+                    title={`add time on ${longDay(day)}`}
+                    className={clsx('min-h-6 min-w-6 hover:underline', day === now && 'marked')}
+                  >
+                    {weekday(day).toLowerCase()} {Number(day.slice(8))}
+                  </button>
+                ) : (
+                  <span className={clsx(day > now && 'text-faded', day === now && 'marked')}>
                     {weekday(day).toLowerCase()} {Number(day.slice(8))}
                   </span>
-                </button>
+                )}
               </th>
             ))}
             <th scope="col" className="py-2 text-right font-medium">

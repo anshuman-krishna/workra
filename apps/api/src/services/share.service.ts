@@ -19,6 +19,7 @@ function toPublicShare(share: IReportShare): PublicShare {
     id: String(share._id),
     from: share.from,
     to: share.to,
+    person: share.report.person ?? null,
     includeAmounts: share.includeAmounts,
     createdAt: share.createdAt.toISOString(),
     expiresAt: share.expiresAt.toISOString(),
@@ -62,7 +63,7 @@ export async function createShare(
 export async function listShares(userId: string, roomId: string): Promise<PublicShare[]> {
   await assertCan(userId, roomId, 'report.share');
   const shares = await ReportShare.find({ roomId, expiresAt: { $gt: new Date() } })
-    .select('-report')
+    .select('-report.sessions -report.completedTasks')
     .sort({ createdAt: -1 })
     .limit(100)
     .lean();

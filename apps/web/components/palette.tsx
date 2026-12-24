@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { api, query } from '@/lib/api';
 import { dayOf, shortDay } from '@/lib/format';
+import { usePages } from '@/lib/hooks';
 import { roomsQuery } from '@/lib/queries';
 import { currentTheme, setTheme } from '@/lib/theme';
 
@@ -38,6 +39,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const [cursor, setCursor] = useState(0);
   const q = useDeferredValue(text.trim());
   const { data: rooms } = useQuery(roomsQuery);
+  const pages = usePages() ?? [];
   const { data: found } = useQuery({
     queryKey: ['me', 'search', q],
     queryFn: async () =>
@@ -58,11 +60,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
   };
   const theme = currentTheme() === 'dark' ? 'light' : 'dark';
   const places: Item[] = [
-    { key: 'today', title: 'today', about: 'page', run: go('/today') },
-    { key: 'timesheet', title: 'timesheet', about: 'page', run: go('/timesheet') },
-    { key: 'calendar', title: 'calendar', about: 'page', run: go('/calendar') },
-    { key: 'rooms', title: 'rooms', about: 'page', run: go('/rooms') },
-    { key: 'account', title: 'account', about: 'page', run: go('/account') },
+    ...[...pages, 'account'].map((page) => ({
+      key: page,
+      title: page,
+      about: 'page',
+      run: go(`/${page}`),
+    })),
     {
       key: 'theme',
       title: `switch to ${theme}`,

@@ -1,4 +1,6 @@
-export { formatDuration } from '@workra/shared';
+import { dayFormat, shortDay } from '@workra/shared';
+
+export { formatDuration, fullDay, shortDay } from '@workra/shared';
 
 export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -11,18 +13,11 @@ export function dayOf(at: Date | string | number): string {
 
 export const today = () => dayOf(Date.now());
 
-// days are plain dates with no time zone, so they're formatted as utc on purpose.
-const days = (options: Intl.DateTimeFormatOptions) => {
-  const format = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options });
-  return (day: string) => format.format(new Date(day.slice(0, 10)));
-};
-export const shortDay = days({ day: 'numeric', month: 'short' });
-export const weekday = days({ weekday: 'short' });
-export const weekdayDay = days({ weekday: 'short', day: 'numeric', month: 'short' });
-export const longDay = days({ weekday: 'long', day: 'numeric', month: 'long' });
-export const fullDay = days({ day: 'numeric', month: 'short', year: 'numeric' });
-export const monthName = days({ month: 'long', year: 'numeric' });
-export const shortMonth = days({ month: 'short' });
+export const weekday = dayFormat({ weekday: 'short' });
+export const longDay = dayFormat({ weekday: 'long', day: 'numeric', month: 'long' });
+export const monthName = dayFormat({ month: 'long', year: 'numeric' });
+export const longMonth = dayFormat({ month: 'long' });
+export const shortMonth = dayFormat({ month: 'short' });
 
 export function relativeDay(day: string): string {
   const diff = Math.round((Date.parse(day.slice(0, 10)) - Date.parse(today())) / 86_400_000);

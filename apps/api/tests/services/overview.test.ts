@@ -70,7 +70,7 @@ describe('today, for a client', () => {
     // being late is between the freelancer and their own list.
     expect(res.upcoming.map((u) => u.title)).toEqual(['route map']);
     expect(res.news.map((n) => [n.user.id, n.title, n.subtitle, n.roomName])).toEqual([
-      [owner.id, 'wrote', 'have a look at the map', 'Harbour website'],
+      [owner.id, 'sent a message', 'have a look at the map', 'Harbour website'],
       [owner.id, 'finished a session', 'draw the route map, 0m', 'Harbour website'],
       [owner.id, 'created a task', 'late already', 'Harbour website'],
       [owner.id, 'created a task', 'route map', 'Harbour website'],

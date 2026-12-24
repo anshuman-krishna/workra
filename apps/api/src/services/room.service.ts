@@ -16,7 +16,7 @@ import { Membership } from '../models/membership.model.js';
 import { Room, type IRoom } from '../models/room.model.js';
 import { Session } from '../models/session.model.js';
 import { Task } from '../models/task.model.js';
-import { closeRoomFor, tellRoom } from '../realtime/emit.js';
+import { closeRoomFor, tellRoom, tellUser } from '../realtime/emit.js';
 import { badRequest, conflict, isDuplicateKey, notFound } from '../utils/errors.js';
 import { inviteCode, sha256 } from '../utils/tokens.js';
 import { assertCan, toId } from './access.js';
@@ -144,6 +144,8 @@ export async function setMemberRole(
   await membership.save();
   if (!can(role, 'time.track')) await closeTimersIn(roomId, memberId);
   tellRoom(roomId, 'people');
+  // their menu and their list of rooms depend on it.
+  tellUser(memberId, 'rooms');
 }
 
 async function endMembership(roomId: string, memberId: string): Promise<void> {

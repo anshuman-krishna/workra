@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { startSessionSchema, type PublicSession } from '@workra/shared';
+import { startSessionSchema, type PublicRoom, type PublicSession } from '@workra/shared';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
@@ -19,12 +19,14 @@ const FORGOTTEN = 8 * 3_600_000;
 // is the only yellow thing on the screen.
 export function Clock() {
   const { data } = useQuery(timerQuery);
-  if (!data) return <div className="h-[61px] border-rule max-sm:border-t sm:border-b" />;
-  return data.session ? <Running session={data.session} skew={data.skew} /> : <Idle />;
+  const rooms = useWorkRooms();
+  if (data?.session) return <Running session={data.session} skew={data.skew} />;
+  if (rooms?.length === 0) return null;
+  if (!data || !rooms) return <div className="h-[61px] border-rule max-sm:border-t sm:border-b" />;
+  return <Idle rooms={rooms} />;
 }
 
-function Idle() {
-  const rooms = useWorkRooms();
+function Idle({ rooms }: { rooms: PublicRoom[] }) {
   const { id: pageRoom } = useParams<{ id?: string }>();
   const [picked, setPicked] = useState<string>();
   const refetchAll = useRefetchAll();
@@ -33,8 +35,7 @@ function Idle() {
     await refetchAll();
   });
 
-  if (rooms?.length === 0) return null;
-  const roomId = picked ?? rooms?.find((r) => r.id === pageRoom)?.id ?? rooms?.[0]?.id;
+  const roomId = picked ?? rooms.find((r) => r.id === pageRoom)?.id ?? rooms[0].id;
   const problem = form.errors.intent ?? form.errors.form;
   return (
     <form
@@ -58,12 +59,12 @@ function Idle() {
           label="room"
           hideLabel
           name="roomId"
-          value={roomId ?? ''}
+          value={roomId}
           onChange={(e) => setPicked(e.target.value)}
           // a phone only has room for this once you start typing.
           wrap="max-sm:order-first max-sm:hidden max-sm:w-full max-sm:group-focus-within:block sm:w-56"
         >
-          {rooms?.map((r) => (
+          {rooms.map((r) => (
             <option key={r.id} value={r.id}>
               {r.name}
             </option>

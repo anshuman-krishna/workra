@@ -5,64 +5,108 @@ import type { PublicSession, TodayResponse } from '@workra/shared';
 import clsx from 'clsx';
 import Link from 'next/link';
 import { useState } from 'react';
+import { ActivityList } from '@/components/activity-list';
 import { EntryDialog } from '@/components/entry-dialog';
 import { EntryList } from '@/components/entry-list';
-import { buttonClass } from '@/components/button-class';
+import { FirstDay } from '@/components/first-day';
 import { Button, Empty, Loaded, PageHead, Section } from '@/components/ui';
 import { formatDuration, longDay, relativeDay, today, weekday } from '@/lib/format';
+import { useMayChange, useWorkRooms } from '@/lib/hooks';
 import { roomsQuery, todayQuery } from '@/lib/queries';
 
 export default function TodayPage() {
   const query = useQuery(todayQuery);
   const { data: rooms } = useQuery(roomsQuery);
-  const [open, setOpen] = useState<PublicSession | 'new'>();
+  const mayAdd = Boolean(useWorkRooms()?.length);
+  const [adding, setAdding] = useState(false);
 
   if (rooms?.length === 0) return <FirstDay />;
   return (
     <>
       <PageHead title={longDay(query.data?.date ?? today())} lead={query.data?.sentence}>
-        <Button onClick={() => setOpen('new')}>add time by hand</Button>
+        {mayAdd && <Button onClick={() => setAdding(true)}>add time by hand</Button>}
       </PageHead>
       <Loaded query={query}>
-        {(data) => (
-          <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[1fr_20rem]">
-            <div className="space-y-12">
-              <Section title="the log">
-                {data.entries.length === 0 ? (
-                  <Empty>nothing yet. write what you are about to do in the bar above and start.</Empty>
-                ) : (
-                  <EntryList
-                    entries={data.entries}
-                    onOpen={(e) => (e.endTime ? () => setOpen(e) : undefined)}
-                  />
-                )}
-              </Section>
-              {data.completedTasks.length > 0 && (
-                <Section title="finished today">
-                  <ul>
-                    {data.completedTasks.map((t) => (
-                      <li key={t.id} className="flex justify-between gap-4 border-b border-rule py-3">
-                        <Link href={`/rooms/${t.roomId}/tasks#task-${t.id}`} className="hover:underline">
-                          {t.title}
-                        </Link>
-                        <span className="text-sm leading-6 text-faded">{t.roomName}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-              )}
-              <Upcoming items={data.upcoming} />
-            </div>
-            <div className="max-lg:order-first">
-              <Week data={data} />
-            </div>
-          </div>
-        )}
+        {(all) => {
+          // with a single room, naming it on every line is noise.
+          const data = rooms?.length === 1 ? withoutRoomNames(all) : all;
+          return data.sentence === null ? <Watching data={data} /> : <Working data={data} />;
+        }}
       </Loaded>
-      {open && (
-        <EntryDialog entry={open === 'new' ? undefined : open} onClose={() => setOpen(undefined)} />
-      )}
+      {adding && <EntryDialog onClose={() => setAdding(false)} />}
     </>
+  );
+}
+
+const unnamed = <T extends { roomName: string }>(list: T[]) =>
+  list.map((item) => ({ ...item, roomName: '' }));
+
+const withoutRoomNames = (data: TodayResponse): TodayResponse => ({
+  ...data,
+  entries: unnamed(data.entries),
+  completedTasks: unnamed(data.completedTasks),
+  upcoming: unnamed(data.upcoming),
+  news: unnamed(data.news),
+});
+
+// for a client: no log and no hours, only what they came to find out.
+const Watching = ({ data }: { data: TodayResponse }) => (
+  <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[1fr_20rem]">
+    <Section title="what happened">
+      {data.news.length > 0 ? (
+        <ActivityList rows={data.news} />
+      ) : (
+        <Empty>nothing in the last two weeks.</Empty>
+      )}
+    </Section>
+    <div className="max-lg:order-first">
+      <Upcoming items={data.upcoming} />
+    </div>
+  </div>
+);
+
+function Working({ data }: { data: TodayResponse }) {
+  const mayChange = useMayChange();
+  const [open, setOpen] = useState<PublicSession>();
+  return (
+    <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[1fr_20rem] lg:grid-rows-[auto_1fr]">
+      <div className="space-y-12 lg:row-span-2">
+        <Section title="the log">
+          {data.entries.length === 0 ? (
+            <Empty>nothing yet. write down what you are about to do and press start.</Empty>
+          ) : (
+            <EntryList
+              entries={data.entries}
+              onOpen={(e) => (mayChange(e) ? () => setOpen(e) : undefined)}
+            />
+          )}
+        </Section>
+        {data.completedTasks.length > 0 && (
+          <Section title="finished today">
+            <ul>
+              {data.completedTasks.map((t) => (
+                <li key={t.id} className="flex justify-between gap-4 border-b border-rule py-3">
+                  <Link href={`/rooms/${t.roomId}/tasks#task-${t.id}`} className="hover:underline">
+                    {t.title}
+                  </Link>
+                  <span className="text-sm leading-6 text-faded">{t.roomName}</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+        <Upcoming items={data.upcoming} />
+      </div>
+      <div className="max-lg:order-first">
+        <Week data={data} />
+      </div>
+      {data.news.length > 0 && (
+        <Section title="what the others did">
+          <ActivityList rows={data.news} />
+        </Section>
+      )}
+      {open && <EntryDialog entry={open} onClose={() => setOpen(undefined)} />}
+    </div>
   );
 }
 
@@ -124,7 +168,7 @@ function Upcoming({ items }: { items: TodayResponse['upcoming'] }) {
                 <span className="shrink-0 text-sm leading-6">{relativeDay(item.date)}</span>
               </div>
               <p className="text-sm text-faded">
-                {item.label}, {item.roomName}
+                {[item.label, item.roomName].filter(Boolean).join(', ')}
               </p>
             </li>
           ))}
@@ -133,21 +177,3 @@ function Upcoming({ items }: { items: TodayResponse['upcoming'] }) {
     </Section>
   );
 }
-
-const FirstDay = () => (
-  <div className="max-w-[60ch]">
-    <PageHead title="start with a room" />
-    <p>
-      a room is one client. their hours, tasks, files and messages stay in it, and at the end of
-      the month it prints a statement you can send them.
-    </p>
-    <div className="mt-8 flex flex-wrap gap-3">
-      <Link href="/rooms?new" className={buttonClass('solid')}>
-        make a room
-      </Link>
-      <Link href="/join" className={buttonClass()}>
-        i was given a code
-      </Link>
-    </div>
-  </div>
-);
