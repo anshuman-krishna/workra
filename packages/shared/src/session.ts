@@ -16,7 +16,7 @@ export const startSessionSchema = z.object({
 
 export const stopSessionSchema = z.object({
   summary: summary.optional(),
-  // for the timer you forgot about: when the work really ended.
+  // when the work ended. it's over now if this is left out.
   endTime: isoInstant.optional(),
 });
 

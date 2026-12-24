@@ -114,6 +114,7 @@ function Running({ session, skew }: { session: PublicSession; skew: number }) {
       {stopping && (
         <StopDialog
           session={session}
+          skew={skew}
           forgotten={elapsed > FORGOTTEN}
           onClose={() => setStopping(false)}
         />
@@ -126,15 +127,19 @@ const localMinute = (at: number) => `${dayOf(at)}T${timeOf(at)}`;
 
 function StopDialog({
   session,
+  skew,
   forgotten,
   onClose,
 }: {
   session: PublicSession;
+  skew: number;
   forgotten: boolean;
   onClose: () => void;
 }) {
   const { data: me } = useQuery(meQuery);
-  const [opened] = useState(() => localMinute(Date.now()));
+  // the work ended when stop was pressed, not when the note was written or the api heard.
+  const [pressed] = useState(Date.now);
+  const opened = localMinute(pressed);
   const [ended, setEnded] = useState(opened);
   const [summary, setSummary] = useState('');
   const [drafting, setDrafting] = useState(false);
@@ -142,7 +147,7 @@ function StopDialog({
   const stop = useAction(() =>
     api('POST', '/sessions/stop', {
       summary: summary.trim() || undefined,
-      endTime: ended === opened ? undefined : new Date(ended).toISOString(),
+      endTime: new Date(ended === opened ? pressed + skew : ended).toISOString(),
     }),
   );
   const discard = useAction(() => api('DELETE', `/sessions/${session.id}`), {

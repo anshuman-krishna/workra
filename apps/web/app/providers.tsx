@@ -14,6 +14,9 @@ const makeClient = () =>
         retry: tryAgain,
         retryDelay: waitBefore,
       },
+      // without a connection a press fails now. held back, it would go through later on, when
+      // nobody expects it any more.
+      mutations: { networkMode: 'always' },
     },
   });
 

@@ -268,7 +268,9 @@ export function Loaded<T>({
       </div>
     );
   }
-  const trouble = query.failureReason && `${messageOf(query.failureReason)}. trying again`;
+  const trouble = query.isPaused
+    ? 'no connection. this loads by itself once there is one'
+    : query.failureReason && `${messageOf(query.failureReason)}. trying again`;
   return (
     <p role="status" className="py-5 text-faded">
       {trouble ?? 'loading'}

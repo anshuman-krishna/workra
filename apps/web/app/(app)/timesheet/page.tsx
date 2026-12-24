@@ -1,9 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { addDays, weekStart, type TimesheetEntry } from '@workra/shared';
+import { addDays, isoDay, weekStart, type TimesheetEntry } from '@workra/shared';
 import clsx from 'clsx';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { EntryDialog } from '@/components/entry-dialog';
 import { EntryList } from '@/components/entry-list';
@@ -27,10 +27,9 @@ export default function Page() {
 const sum = (entries: TimesheetEntry[]) => entries.reduce((ms, e) => ms + (e.duration ?? 0), 0);
 
 function Timesheet() {
-  const router = useRouter();
   const asked = useSearchParams().get('week');
   const thisWeek = weekStart(today());
-  const from = asked && /^\d{4}-\d\d-\d\d$/.test(asked) ? weekStart(asked) : thisWeek;
+  const from = isoDay.safeParse(asked).success ? weekStart(asked!) : thisWeek;
   const to = addDays(from, 6);
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
 
@@ -41,8 +40,13 @@ function Timesheet() {
   const csv = useAction(() =>
     download('GET', `/users/me/timesheet.csv${params({ from, to, tz: zone() })}`),
   );
+  // the router would ask the server for this same page again.
   const show = (week: string) =>
-    router.replace(week === thisWeek ? '/timesheet' : `/timesheet?week=${week}`, { scroll: false });
+    window.history.replaceState(
+      null,
+      '',
+      week === thisWeek ? '/timesheet' : `/timesheet?week=${week}`,
+    );
 
   return (
     <>

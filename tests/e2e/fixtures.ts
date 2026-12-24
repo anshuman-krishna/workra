@@ -109,7 +109,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   },
 
   // a script error, something the browser blocked or a 500 fails whatever test it happens
-  // in. refusals are part of the app, and chrome logs those too.
+  // in. refusals are part of the app and so is a lost connection, and chrome logs those too.
   watch: [
     async ({ context }, use) => {
       const complaints: string[] = [];
@@ -117,7 +117,8 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         watched.on('weberror', (e) => complaints.push(String(e.error())));
         watched.on('console', (m) => {
           if (!['error', 'warning'].includes(m.type())) return;
-          if (!m.text().startsWith('Failed to load resource')) complaints.push(m.text());
+          if (/^Failed to load resource|ERR_INTERNET_DISCONNECTED$/.test(m.text())) return;
+          complaints.push(m.text());
         });
         watched.on('response', (r) => {
           if (r.status() >= 500) complaints.push(`${r.status()} from ${r.url()}`);
@@ -151,7 +152,8 @@ export async function signIn(page: Page, who: Person | string, to = '/today') {
   await page.getByLabel('password').fill(PASSWORD);
   await page.getByRole('button', { name: 'sign in' }).click();
   await expect(page.getByRole('navigation', { name: 'pages' })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe(to);
+  const { pathname, search } = new URL(page.url());
+  expect(pathname + search).toBe(to);
 }
 
 // waits for the page to finish, then looks for text that's hard to read, controls without a

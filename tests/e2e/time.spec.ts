@@ -27,6 +27,61 @@ test('the clock survives a reload, shows in every tab and ends up in the log', a
   await expect(log).toContainText('clear as day');
 });
 
+test('the work ends when stop is pressed, however slow the note or bad the connection', async ({ page, context, crew, room }) => {
+  const running = page.getByRole('region', { name: 'running timer' });
+  const save = page.getByRole('button', { name: 'stop and save' });
+  const startAndStop = async (intent: string) => {
+    await page.getByLabel('what are you about to do?').fill(intent);
+    await page.getByRole('button', { name: 'start' }).click();
+    await running.getByRole('button', { name: 'stop' }).click();
+    await expect(save).toBeVisible();
+    return Date.now();
+  };
+  const lastEnd = async () => {
+    const { sessions } = await crew.owner.api<{ sessions: { endTime: string }[] }>(
+      'GET',
+      `/rooms/${room.id}/sessions`,
+    );
+    return Date.parse(sessions[0].endTime);
+  };
+  await signIn(page, crew.owner, `/rooms/${room.id}`);
+
+  const note = await startAndStop('trim the wick');
+  await page.waitForTimeout(1500);
+  await save.click();
+  await expect(running).toHaveCount(0);
+  expect(await lastEnd()).toBeLessThanOrEqual(note);
+
+  const tunnel = await startAndStop('wind the clockwork');
+  await context.setOffline(true);
+  await save.click();
+  await expect(page.getByText('could not reach the server')).toBeVisible();
+  await context.setOffline(false);
+  // long enough for a press that was held back to go out by itself.
+  await page.waitForTimeout(1500);
+  await expect(running).toBeVisible();
+  await save.click();
+  await expect(running).toHaveCount(0);
+  expect(await lastEnd()).toBeLessThanOrEqual(tunnel);
+});
+
+test('without a connection a page says so, and catches up once there is one', async ({ page, context, crew, room }) => {
+  const lastWeek = Date.now() - 7 * 86_400_000;
+  await crew.collaborator.api('POST', '/sessions', {
+    roomId: room.id,
+    intent: 'count the steps',
+    startTime: new Date(lastWeek).toISOString(),
+    endTime: new Date(lastWeek + 1000).toISOString(),
+  });
+  await signIn(page, crew.collaborator, '/timesheet?week=2026-13-45');
+  await expect(page.getByText('this week', { exact: true })).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'earlier' }).click();
+  await expect(page.getByText('no connection. this loads by itself once there is one')).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByRole('button', { name: 'count the steps' }).first()).toBeVisible();
+});
+
 test('time can be written in by hand, changed and taken out, and the entry remembers', async ({ page, crew, room }) => {
   await signIn(page, crew.owner, '/timesheet');
   // last week has all of its days behind it, whatever day this runs.
