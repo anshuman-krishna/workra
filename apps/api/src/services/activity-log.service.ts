@@ -24,13 +24,26 @@ interface RecordInput {
   metadata?: Record<string, unknown>;
 }
 
-// callers don't wait for this and must not fail because of it.
-export async function record(input: RecordInput): Promise<void> {
+async function write(input: RecordInput): Promise<void> {
   try {
     await ActivityLog.create(input);
   } catch (err) {
     logger.warn({ err, type: input.type }, 'could not write to the activity log');
   }
+}
+
+const underWay = new Set<Promise<void>>();
+
+// callers don't wait for this and must not fail because of it.
+export function record(input: RecordInput): Promise<void> {
+  const writing: Promise<void> = write(input).finally(() => underWay.delete(writing));
+  underWay.add(writing);
+  return writing;
+}
+
+// the server waits for this before it closes the database.
+export async function settled(): Promise<void> {
+  await Promise.all(underWay);
 }
 
 const VERBS: Record<ActivityType, string> = {

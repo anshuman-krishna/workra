@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './db/connect.js';
 import { initRealtime, shutdownRealtime } from './realtime/io.js';
+import { settled } from './services/activity-log.service.js';
 import { logger } from './utils/logger.js';
 
 await connectDatabase();
@@ -18,6 +19,7 @@ async function stop(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
   // closing socket.io also closes the http server under it.
   await shutdownRealtime();
+  await settled();
   await disconnectDatabase();
   process.exit(0);
 }

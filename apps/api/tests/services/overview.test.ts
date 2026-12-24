@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, weekStart } from '@workra/shared';
 import { keepsTime } from '../../src/services/access.js';
+import * as activityLog from '../../src/services/activity-log.service.js';
 import * as calendarService from '../../src/services/calendar.service.js';
 import * as eventService from '../../src/services/event.service.js';
 import * as messageService from '../../src/services/message.service.js';
@@ -45,7 +46,6 @@ describe('today', () => {
 
 describe('today, for a client', () => {
   const today = dayIn('UTC', new Date());
-  const settle = () => new Promise((done) => setTimeout(done, 100));
 
   it('is what is coming up and what the others did, not an empty timesheet', async () => {
     const { owner, roomId } = await newRoom('Harbour website');
@@ -62,7 +62,7 @@ describe('today, for a client', () => {
     await sessionService.stopSession(owner.id);
     await messageService.sendMessage(client.id, roomId, { content: 'any news?' });
     await messageService.sendMessage(owner.id, roomId, { content: 'have a look at the map' });
-    await settle();
+    await activityLog.settled();
 
     expect(await keepsTime(client.id)).toBe(false);
     const res = await calendarService.getToday(client.id, 'UTC');
@@ -83,7 +83,7 @@ describe('today, for a client', () => {
     await taskService.createTask(owner.id, roomId, { title: 'mine' });
     await messageService.sendMessage(client.id, roomId, { content: 'hello?' });
     await messageService.sendMessage(owner.id, roomId, { content: 'hello' });
-    await settle();
+    await activityLog.settled();
     const { news } = await calendarService.getToday(owner.id, 'UTC');
     expect(news.map((n) => n.title)).toEqual(['joined the room']);
   });
@@ -96,7 +96,7 @@ describe('today, for a client', () => {
       type: 'meeting',
       date: addDays(today, 1),
     });
-    await settle();
+    await activityLog.settled();
     const seen = async () => {
       const res = await calendarService.getToday(client.id, 'UTC');
       return [res.upcoming.length, res.news.length];

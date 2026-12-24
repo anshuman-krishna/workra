@@ -20,19 +20,10 @@ async function newUserAndRoom() {
   return { userId: auth.user.id, roomId: room.id };
 }
 
-// activity.record is fire-and-forget. the call path is:
-//   service -> void activityLog.record(...) -> ActivityLog.create
-// we wait for the next few macrotasks so the create promise settles before
-// the assertion reads from the collection.
-async function flush() {
-  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
-  await new Promise((r) => setTimeout(r, 100));
-}
-
 describe('activity-log service', () => {
   it('records room_created on room creation', async () => {
     const { userId, roomId } = await newUserAndRoom();
-    await flush();
+    await activityLog.settled();
 
     const logs = await activityLog.listRoomActivity(userId, roomId, { limit: 50 });
     const types = logs.map((l) => l.type);
@@ -51,7 +42,7 @@ describe('activity-log service', () => {
     await sessionService.startSession(userId, roomId, { intent: 'work' });
     await sessionService.stopSession(userId, 'done');
 
-    await flush();
+    await activityLog.settled();
 
     const logs = await activityLog.listRoomActivity(userId, roomId, { limit: 50 });
     const types = logs.map((l) => l.type);
@@ -66,7 +57,7 @@ describe('activity-log service', () => {
     const { userId, roomId } = await newUserAndRoom();
 
     await messageService.sendMessage(userId, roomId, { content: 'hi' });
-    await flush();
+    await activityLog.settled();
 
     const defaultList = await activityLog.listRoomActivity(userId, roomId, { limit: 50 });
     const types = defaultList.map((l) => l.type);
@@ -77,7 +68,7 @@ describe('activity-log service', () => {
     const { userId, roomId } = await newUserAndRoom();
 
     await messageService.sendMessage(userId, roomId, { content: 'hello' });
-    await flush();
+    await activityLog.settled();
 
     const chatList = await activityLog.listRoomActivity(userId, roomId, {
       limit: 50,
@@ -95,7 +86,7 @@ describe('activity-log service', () => {
       includeAmounts: false,
       expiresInDays: 7,
     });
-    await flush();
+    await activityLog.settled();
     const [latest] = await activityLog.listRoomActivity(userId, roomId, { limit: 1 });
     expect(latest).toMatchObject({
       title: 'shared a report',

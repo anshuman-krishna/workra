@@ -6,6 +6,7 @@ import { createApp } from '../../src/app.js';
 import { itemRoutes } from '../../src/routes/item.routes.js';
 import { roomRoutes } from '../../src/routes/room.routes.js';
 import { sessionRoutes } from '../../src/routes/session.routes.js';
+import * as activityLog from '../../src/services/activity-log.service.js';
 import * as eventService from '../../src/services/event.service.js';
 import * as fileService from '../../src/services/file.service.js';
 import * as messageService from '../../src/services/message.service.js';
@@ -351,7 +352,7 @@ describe('whether an hour is billed', () => {
 
     const { sessions } = await read(client.bearer, `/rooms/${roomId}/sessions`);
     expect(sessions[0]).toMatchObject({ billable: null, editedAt: null });
-    await new Promise((done) => setTimeout(done, 100));
+    await activityLog.settled();
     const { activity } = await read(client.bearer, `/rooms/${roomId}/activity`);
     expect(activity.map((a: { type: string }) => a.type)).not.toContain('session_edited');
   });
