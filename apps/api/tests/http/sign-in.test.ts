@@ -175,6 +175,20 @@ describe('signing out', () => {
     ).rejects.toThrow('invalid email or password');
   });
 
+  it('a password replaced by whoever runs the server signs out everywhere', async () => {
+    const user = await newUser();
+    const { email } = user.user;
+    const password = await authService.replacePassword(email.toUpperCase());
+
+    const signIn = (attempt: string) =>
+      request(app).post('/api/v1/auth/login').send({ email, password: attempt });
+    expect((await me(user.accessToken)).status).toBe(401);
+    expect((await refresh(user.refreshToken)).status).toBe(401);
+    expect((await signIn(PASSWORD)).status).toBe(401);
+    expect((await signIn(password)).status).toBe(200);
+    await expect(authService.replacePassword('nobody@example.com')).rejects.toThrow('no account');
+  });
+
   it('lists devices and signs the others out', async () => {
     const user = await newUser();
     await authService.login({ email: user.user.email, password: PASSWORD }, 'Phone');

@@ -14,7 +14,7 @@ import { disconnectSessions } from '../realtime/emit.js';
 import { badRequest, conflict, isDuplicateKey, notFound, unauthorized } from '../utils/errors.js';
 import { signAccessToken } from '../utils/jwt.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
-import { readRefreshToken, signRefreshToken } from '../utils/tokens.js';
+import { randomToken, readRefreshToken, signRefreshToken } from '../utils/tokens.js';
 
 const DAY = 86_400_000;
 const MAX_SESSION_AGE = 90 * DAY;
@@ -161,6 +161,17 @@ export async function changePassword(
   user.passwordHash = await hashPassword(input.newPassword);
   await user.save();
   await signOutOthers(userId, currentSessionId);
+}
+
+// no mail goes out from here, so a forgotten password is a matter for whoever runs the
+// server. only scripts/new-password.ts calls this.
+export async function replacePassword(email: string): Promise<string> {
+  const user = await User.findOne({ email: email.toLowerCase() }).select('_id').lean();
+  if (!user) throw notFound(`no account for ${email}`);
+  const password = randomToken().slice(0, 20);
+  await User.updateOne(user, { $set: { passwordHash: await hashPassword(password) } });
+  await revoke({ userId: user._id });
+  return password;
 }
 
 export async function listDevices(userId: string, currentSessionId: string): Promise<Device[]> {
