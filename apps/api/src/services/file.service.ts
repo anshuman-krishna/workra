@@ -1,22 +1,34 @@
-import mongoose from 'mongoose';
-import crypto from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { FileModel, type FileDoc } from '../models/file.model.js';
-import { Membership } from '../models/membership.model.js';
-import { User } from '../models/user.model.js';
+import { fileTypeFromBuffer } from 'file-type';
+import { Types } from 'mongoose';
+import { can, type FileWithUrl, type PublicFile } from '@workra/shared';
+import { env } from '../config/env.js';
+import { FileModel, type FileDoc, type IFile } from '../models/file.model.js';
+import { tellRoom } from '../realtime/emit.js';
 import { storage } from '../storage/index.js';
-import { badRequest, forbidden, notFound } from '../utils/errors.js';
+import { AppError, badRequest, forbidden, notFound } from '../utils/errors.js';
+import { logger } from '../utils/logger.js';
+import { assertCan, toId } from './access.js';
 import * as activityLog from './activity-log.service.js';
-import type { FileWithUrl, PublicFile, PublicMember } from '@workra/shared';
+import { loadPeople } from './people.js';
 
-interface PopulatedUser {
-  _id: mongoose.Types.ObjectId;
-  displayName: string;
-  avatarSeed: string;
-}
+// things that run when double-clicked. a client portal has no business passing them on.
+const BLOCKED_EXTENSIONS = new Set([
+  '.exe', '.bat', '.cmd', '.com', '.msi', '.scr', '.pif', '.vbs', '.js', '.wsh', '.wsf', '.ps1',
+  '.hta', '.lnk', '.jar',
+]);
+const BLOCKED_TYPES = new Set([
+  'application/x-msdownload',
+  'application/x-elf',
+  'application/x-mach-binary',
+  'application/x-ms-shortcut',
+  'application/java-vm',
+]);
 
-function toPublicFile(file: FileDoc, uploader: PublicMember): PublicFile {
-  return {
+async function toPublicFiles(files: IFile[]): Promise<PublicFile[]> {
+  const person = await loadPeople(files.map((f) => f.uploadedBy));
+  return files.map((file) => ({
     id: String(file._id),
     roomId: String(file.roomId),
     name: file.name,
@@ -25,216 +37,159 @@ function toPublicFile(file: FileDoc, uploader: PublicMember): PublicFile {
     version: file.version,
     rootFileId: String(file.rootFileId),
     isLatest: file.isLatest,
-    uploadedBy: uploader,
+    uploadedBy: person(file.uploadedBy),
     createdAt: file.createdAt.toISOString(),
-  };
+  }));
 }
 
-async function loadUploader(userId: mongoose.Types.ObjectId): Promise<PublicMember> {
-  const user = await User.findById(userId).select('displayName avatarSeed').lean();
-  if (!user) {
-    return { id: String(userId), displayName: 'unknown', avatarSeed: '00000000' };
+// control characters break headers, and bidi overrides make "gpj.exe" read as "exe.jpg".
+// windows drops trailing dots, which would hide an extension from the check below.
+function cleanName(raw: string): string {
+  const name = path
+    .basename(raw.replaceAll('\\', '/'))
+    .normalize('NFC')
+    .replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
+    .replace(/[. ]+$/, '')
+    .trim();
+  if (!name) throw badRequest('file name required');
+  if (name.length > 255) throw badRequest('file name too long');
+  return name;
+}
+
+// the type is read from the bytes. what the browser claimed is not used.
+async function sniff(name: string, buffer: Buffer): Promise<string> {
+  const detected = (await fileTypeFromBuffer(buffer))?.mime;
+  const extension = path.extname(name).toLowerCase();
+  if (BLOCKED_EXTENSIONS.has(extension) || (detected && BLOCKED_TYPES.has(detected))) {
+    throw badRequest('programs and scripts cannot be uploaded');
   }
-  const u = user as unknown as PopulatedUser;
-  return { id: String(u._id), displayName: u.displayName, avatarSeed: u.avatarSeed };
+  if (detected) return detected;
+  const isText = !buffer.includes(0) && buffer.toString('utf8').indexOf('\ufffd') === -1;
+  return isText ? 'text/plain' : 'application/octet-stream';
 }
 
-async function loadUploaderMap(userIds: mongoose.Types.ObjectId[]): Promise<Map<string, PublicMember>> {
-  const ids = Array.from(new Set(userIds.map((id) => String(id))));
-  if (ids.length === 0) return new Map();
-  const users = await User.find({ _id: { $in: ids } })
-    .select('displayName avatarSeed')
-    .lean();
-  const rows = users as unknown as PopulatedUser[];
-  return new Map(
-    rows.map((u) => [
-      String(u._id),
-      { id: String(u._id), displayName: u.displayName, avatarSeed: u.avatarSeed },
-    ]),
-  );
+export async function assertCanUpload(userId: string, roomId: string): Promise<void> {
+  await assertCan(userId, roomId, 'files.write');
 }
 
-async function assertMember(userId: string, roomId: string) {
-  if (!mongoose.isValidObjectId(roomId)) throw notFound('room not found');
-  const membership = await Membership.findOne({ userId, roomId });
-  if (!membership) throw forbidden('not a member of this room');
-  return membership;
-}
-
-function buildStorageKey(roomId: string, name: string): string {
-  // collision-resistant key independent of display name. extension preserved for content sniffing.
-  const ext = path.extname(name).slice(0, 16).toLowerCase();
-  const id = crypto.randomBytes(16).toString('hex');
-  return `rooms/${roomId}/${id}${ext}`;
-}
-
-interface UploadInput {
-  name: string;
-  mimeType: string;
-  buffer: Buffer;
+async function assertRoomFor(roomId: string, size: number): Promise<void> {
+  const [used] = await FileModel.aggregate<{ total: number }>([
+    { $match: { roomId: new Types.ObjectId(roomId) } },
+    { $group: { _id: null, total: { $sum: '$size' } } },
+  ]);
+  if ((used?.total ?? 0) + size > env.STORAGE_ROOM_QUOTA_BYTES) {
+    throw new AppError(413, 'quota_exceeded', 'this room is out of storage');
+  }
 }
 
 export async function uploadFile(
   userId: string,
   roomId: string,
-  input: UploadInput,
+  input: { name: string; buffer: Buffer },
 ): Promise<PublicFile> {
-  await assertMember(userId, roomId);
-
-  const trimmedName = input.name.trim();
-  if (!trimmedName) throw badRequest('file name required');
-  if (trimmedName.length > 255) throw badRequest('file name too long');
+  await assertCanUpload(userId, roomId);
   if (input.buffer.length === 0) throw badRequest('file is empty');
+  const name = cleanName(input.name);
+  const mimeType = await sniff(name, input.buffer);
+  await assertRoomFor(roomId, input.buffer.length);
 
-  // is there an existing version stack with this name?
-  const existingLatest = await FileModel.findOne({
-    roomId,
-    name: trimmedName,
-    isLatest: true,
-  });
+  const extension = path.extname(name).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 16);
+  const storageKey = `rooms/${roomId}/${randomBytes(16).toString('hex')}${extension}`;
+  await storage.put(storageKey, input.buffer, mimeType);
 
-  const storageKey = buildStorageKey(roomId, trimmedName);
-  // upload bytes first; only commit the row once storage is durable.
-  await storage.put({
-    key: storageKey,
-    body: input.buffer,
-    contentType: input.mimeType,
-  });
+  const previous = await FileModel.findOneAndUpdate(
+    { roomId, name, isLatest: true },
+    { $set: { isLatest: false } },
+  );
 
-  let saved: FileDoc;
+  let file: FileDoc;
   try {
-    if (existingLatest) {
-      // demote previous latest, then create new version sharing the root id.
-      existingLatest.isLatest = false;
-      await existingLatest.save();
-
-      saved = await FileModel.create({
-        roomId: new mongoose.Types.ObjectId(roomId),
-        rootFileId: existingLatest.rootFileId,
-        name: trimmedName,
-        mimeType: input.mimeType,
-        size: input.buffer.length,
-        storageKey,
-        version: existingLatest.version + 1,
-        isLatest: true,
-        uploadedBy: new mongoose.Types.ObjectId(userId),
-      });
-    } else {
-      const created = await FileModel.create({
-        roomId: new mongoose.Types.ObjectId(roomId),
-        // placeholder, replaced below; required field can't start null
-        rootFileId: new mongoose.Types.ObjectId(),
-        name: trimmedName,
-        mimeType: input.mimeType,
-        size: input.buffer.length,
-        storageKey,
-        version: 1,
-        isLatest: true,
-        uploadedBy: new mongoose.Types.ObjectId(userId),
-      });
-      created.rootFileId = created._id as mongoose.Types.ObjectId;
-      await created.save();
-      saved = created;
-    }
+    const _id = new Types.ObjectId();
+    file = await FileModel.create({
+      _id,
+      roomId,
+      rootFileId: previous?.rootFileId ?? _id,
+      name,
+      mimeType,
+      size: input.buffer.length,
+      storageKey,
+      version: (previous?.version ?? 0) + 1,
+      uploadedBy: userId,
+    });
   } catch (err) {
-    // rollback the uploaded blob if we couldn't persist its row
-    await storage.delete(storageKey).catch(() => undefined);
+    if (previous) await FileModel.updateOne({ _id: previous._id }, { $set: { isLatest: true } });
+    await storage.delete(storageKey);
     throw err;
   }
 
   void activityLog.record({
     userId,
     roomId,
-    type: existingLatest ? 'file_versioned' : 'file_uploaded',
-    entityId: String(saved._id),
-    metadata: { name: saved.name, version: saved.version, size: saved.size },
+    type: previous ? 'file_versioned' : 'file_uploaded',
+    entityId: file._id,
+    metadata: { name, ...(previous ? { version: file.version } : {}) },
   });
-
-  const uploader = await loadUploader(saved.uploadedBy);
-  return toPublicFile(saved, uploader);
+  tellRoom(roomId, 'files');
+  return (await toPublicFiles([file]))[0];
 }
 
 export async function listFiles(userId: string, roomId: string): Promise<PublicFile[]> {
-  await assertMember(userId, roomId);
-
-  // one row per stack: the latest version. capped at 500 to prevent unbounded reads.
-  const files = await FileModel.find({ roomId, isLatest: true }).sort({ createdAt: -1, _id: 1 }).limit(500);
-  if (files.length === 0) return [];
-
-  const uploaderMap = await loadUploaderMap(
-    files.map((f) => f.uploadedBy),
-  );
-
-  return files.map((f) => {
-    const uploader = uploaderMap.get(String(f.uploadedBy)) ?? {
-      id: String(f.uploadedBy),
-      displayName: 'unknown',
-      avatarSeed: '00000000',
-    };
-    return toPublicFile(f, uploader);
-  });
+  await assertCan(userId, roomId, 'room.read');
+  const files = await FileModel.find({ roomId, isLatest: true })
+    .sort({ createdAt: -1, _id: 1 })
+    .limit(500)
+    .lean();
+  return toPublicFiles(files);
 }
 
-async function loadFileOrThrow(fileId: string): Promise<FileDoc> {
-  if (!mongoose.isValidObjectId(fileId)) throw notFound('file not found');
-  const file = await FileModel.findById(fileId);
+async function readable(userId: string, fileId: string): Promise<IFile> {
+  const file = await FileModel.findById(toId(fileId, 'file')).lean();
   if (!file) throw notFound('file not found');
+  await assertCan(userId, file.roomId, 'room.read');
   return file;
 }
 
 export async function getFileWithUrl(userId: string, fileId: string): Promise<FileWithUrl> {
-  const file = await loadFileOrThrow(fileId);
-  await assertMember(userId, String(file.roomId));
-
-  const signed = await storage.getSignedUrl(file.storageKey, file.name);
-  const uploader = await loadUploader(file.uploadedBy);
-  return {
-    ...toPublicFile(file, uploader),
-    downloadUrl: signed.url,
-    expiresAt: signed.expiresAt.toISOString(),
-  };
+  const file = await readable(userId, fileId);
+  const [link, [shown]] = await Promise.all([
+    storage.link(file.storageKey, file.name),
+    toPublicFiles([file]),
+  ]);
+  return { ...shown, downloadUrl: link.url, expiresAt: link.expiresAt.toISOString() };
 }
 
 export async function listFileVersions(userId: string, fileId: string): Promise<PublicFile[]> {
-  const file = await loadFileOrThrow(fileId);
-  await assertMember(userId, String(file.roomId));
-
-  const versions = await FileModel.find({ rootFileId: file.rootFileId }).sort({ version: -1, _id: 1 }).limit(200);
-  if (versions.length === 0) return [];
-
-  const uploaderMap = await loadUploaderMap(
-    versions.map((v) => v.uploadedBy),
-  );
-
-  return versions.map((v) => {
-    const uploader = uploaderMap.get(String(v.uploadedBy)) ?? {
-      id: String(v.uploadedBy),
-      displayName: 'unknown',
-      avatarSeed: '00000000',
-    };
-    return toPublicFile(v, uploader);
-  });
+  const file = await readable(userId, fileId);
+  const versions = await FileModel.find({ rootFileId: file.rootFileId })
+    .sort({ version: -1, _id: 1 })
+    .limit(200)
+    .lean();
+  return toPublicFiles(versions);
 }
 
+// removes the file with its whole history.
 export async function deleteFile(userId: string, fileId: string): Promise<void> {
-  const file = await loadFileOrThrow(fileId);
-  const roomId = String(file.roomId);
-  await assertMember(userId, roomId);
-
-  // entire version stack is removed when any version is deleted; the alternative
-  // (per-version deletes with promotion logic) adds complexity nobody asked for.
-  const versions = await FileModel.find({ rootFileId: file.rootFileId });
-
-  for (const v of versions) {
-    await storage.delete(v.storageKey).catch(() => undefined);
+  const file = await readable(userId, fileId);
+  const role = await assertCan(userId, file.roomId, 'files.write');
+  const versions = await FileModel.find({ rootFileId: file.rootFileId }).lean();
+  const allMine = versions.every((v) => String(v.uploadedBy) === userId);
+  if (!allMine && !can(role, 'files.delete_any')) {
+    throw forbidden('only the room owner can delete files other people uploaded');
   }
+
   await FileModel.deleteMany({ rootFileId: file.rootFileId });
+  const results = await Promise.allSettled(versions.map((v) => storage.delete(v.storageKey)));
+  const orphaned = versions.filter((_, i) => results[i].status === 'rejected');
+  if (orphaned.length > 0) {
+    logger.error({ keys: orphaned.map((v) => v.storageKey) }, 'could not delete stored files');
+  }
 
   void activityLog.record({
     userId,
-    roomId,
+    roomId: file.roomId,
     type: 'file_deleted',
-    entityId: String(file._id),
-    metadata: { name: file.name, versions: versions.length },
+    entityId: file._id,
+    metadata: { name: file.name },
   });
+  tellRoom(file.roomId, 'files');
 }

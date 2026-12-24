@@ -1,20 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { setupTestDb, teardownTestDb, clearCollections } from '../setup.js';
+import { describe, it, expect } from 'vitest';
+import { useDatabase } from '../setup.js';
 import * as authService from '../../src/services/auth.service.js';
 import * as roomService from '../../src/services/room.service.js';
 import * as fileService from '../../src/services/file.service.js';
 
-beforeAll(async () => {
-  await setupTestDb();
-});
-
-afterAll(async () => {
-  await teardownTestDb();
-});
-
-beforeEach(async () => {
-  await clearCollections();
-});
+useDatabase();
 
 async function newUserAndRoom() {
   const auth = await authService.signup({
@@ -32,7 +22,6 @@ describe('file service', () => {
 
     const uploaded = await fileService.uploadFile(userId, roomId, {
       name: 'notes.txt',
-      mimeType: 'text/plain',
       buffer: Buffer.from('hello world'),
     });
 
@@ -51,13 +40,11 @@ describe('file service', () => {
 
     const v1 = await fileService.uploadFile(userId, roomId, {
       name: 'doc.md',
-      mimeType: 'text/markdown',
       buffer: Buffer.from('# v1'),
     });
 
     const v2 = await fileService.uploadFile(userId, roomId, {
       name: 'doc.md',
-      mimeType: 'text/markdown',
       buffer: Buffer.from('# v2 with more content'),
     });
 
@@ -81,7 +68,6 @@ describe('file service', () => {
     await expect(
       fileService.uploadFile(userId, roomId, {
         name: 'empty.txt',
-        mimeType: 'text/plain',
         buffer: Buffer.alloc(0),
       }),
     ).rejects.toThrow('file is empty');
@@ -98,7 +84,6 @@ describe('file service', () => {
     await expect(
       fileService.uploadFile(intruder.user.id, roomId, {
         name: 'hack.txt',
-        mimeType: 'text/plain',
         buffer: Buffer.from('nope'),
       }),
     ).rejects.toThrow('not a member');
@@ -108,7 +93,6 @@ describe('file service', () => {
     const { userId, roomId } = await newUserAndRoom();
     const uploaded = await fileService.uploadFile(userId, roomId, {
       name: 'signed.txt',
-      mimeType: 'text/plain',
       buffer: Buffer.from('signed data'),
     });
 
@@ -121,12 +105,10 @@ describe('file service', () => {
     const { userId, roomId } = await newUserAndRoom();
     await fileService.uploadFile(userId, roomId, {
       name: 'bye.txt',
-      mimeType: 'text/plain',
       buffer: Buffer.from('v1'),
     });
     const v2 = await fileService.uploadFile(userId, roomId, {
       name: 'bye.txt',
-      mimeType: 'text/plain',
       buffer: Buffer.from('v2'),
     });
 
