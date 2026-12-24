@@ -31,11 +31,26 @@ const entryForm = z.object({
   billable: z.string().optional(),
 });
 
-function span(day: string, from: string, to: string) {
+interface When {
+  day: string;
+  from: string;
+  to: string;
+}
+
+function span({ day, from, to }: When) {
   const start = new Date(`${day}T${from}`);
   // ending "before" it started means it ran past midnight.
-  const end = new Date(`${to <= from ? addDays(day, 1) : day}T${to}`);
+  const end = new Date(`${to < from ? addDays(day, 1) : day}T${to}`);
   return { start, end, length: end.getTime() - start.getTime() };
+}
+
+// the last hour if it's about today, a plain morning hour if it isn't.
+function suggest(day?: string): When {
+  const now = Date.now();
+  if (day && day !== dayOf(now)) return { day, from: '09:00', to: '10:00' };
+  const hourAgo = now - 3_600_000;
+  const from = dayOf(hourAgo) === dayOf(now) ? timeOf(hourAgo) : '00:00';
+  return { day: dayOf(now), from, to: timeOf(now) };
 }
 
 export function EntryDialog({
@@ -60,21 +75,19 @@ export function EntryDialog({
     from: timeOf(entry.startTime),
     to: timeOf(entry.endTime ?? entry.startTime),
   };
-  const [when, setWhen] = useState(before ?? { day: day ?? today(), from: '09:00', to: '10:00' });
-  const { length } = span(when.day, when.from, when.to);
+  const [when, setWhen] = useState<When>(before ?? (() => suggest(day)));
+  // the form has minutes, the timer has milliseconds. times nobody touched stay as they are.
+  const moved = !before || (['day', 'from', 'to'] as const).some((k) => before[k] !== when[k]);
+  const length = moved ? span(when).length : (entry?.duration ?? 0);
 
   const form = useForm(entryForm, async (v) => {
-    const { start, end } = span(v.day, v.from, v.to);
+    const { start, end } = span(v);
     const text = {
       intent: v.intent,
       summary: v.summary || null,
       linkedTaskId: v.linkedTaskId || null,
       billable: v.billable === 'on',
     };
-    // the form has minutes, the timer has milliseconds. leave a time alone unless it was
-    // touched.
-    const moved =
-      !before || before.day !== v.day || before.from !== v.from || before.to !== v.to;
     const times = moved ? { startTime: start.toISOString(), endTime: end.toISOString() } : {};
     if (entry) await api('PATCH', `/sessions/${entry.id}`, { ...text, ...times });
     else await api('POST', '/sessions', { roomId: v.roomId, ...text, ...times });
@@ -135,8 +148,8 @@ export function EntryDialog({
         </div>
         {length > 0 && (
           <p className="text-sm text-faded">
-            {formatDuration(length)}
-            {when.to <= when.from && ', ending the next day'}
+            {length < 60_000 ? 'less than a minute' : formatDuration(length)}
+            {when.to < when.from && ', ending the next day'}
           </p>
         )}
         <Input

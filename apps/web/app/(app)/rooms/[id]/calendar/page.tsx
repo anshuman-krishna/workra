@@ -103,7 +103,12 @@ export default function RoomCalendarPage() {
                                 <span className={clsx('figures', date === now && 'marked font-medium')}>
                                   {Number(date.slice(8))}
                                 </span>
-                                <span className={clsx('size-3', HEAT[heatLevel(ms, most)])} />
+                                {ms > 0 && (
+                                  <span className="figures flex items-center gap-1.5 text-faded">
+                                    <span className="max-sm:hidden">{formatDuration(ms)}</span>
+                                    <span className={clsx('size-3', HEAT[heatLevel(ms, most)])} />
+                                  </span>
+                                )}
                               </span>
                               {here.map((e) => (
                                 <span

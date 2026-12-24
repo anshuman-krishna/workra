@@ -43,18 +43,19 @@ function Year({ days, from, to }: { days: DashboardCalendarDay[]; from: string; 
 
   return (
     <>
+      {/* right to left, so a screen too narrow for the year starts at the newest end. */}
       <div className="-mx-1 overflow-x-auto pb-2" dir="rtl">
-        <div className="inline-flex gap-[3px] p-1" dir="ltr">
+        <div className="flex min-w-[52rem] gap-[3px] p-1" dir="ltr">
           {weeks.map((week, w) => (
-            <div key={week[0]} className="flex flex-col gap-[3px]">
-              <span className="h-5 w-[15px] whitespace-nowrap text-sm text-faded">
+            <div key={week[0]} className="flex min-w-0 flex-1 flex-col gap-[3px]">
+              <span className="h-5 whitespace-nowrap text-sm text-faded">
                 {week.some((d) => d.endsWith('-01')) && w < 51
                   ? shortMonth(week[6]).toLowerCase()
                   : ''}
               </span>
               {week.map((date) => {
                 const ms = byDate.get(date)?.totalDuration ?? 0;
-                if (date > to) return <span key={date} className="size-[15px]" />;
+                if (date > to) return <span key={date} className="aspect-square" />;
                 return (
                   <button
                     key={date}
@@ -64,7 +65,7 @@ function Year({ days, from, to }: { days: DashboardCalendarDay[]; from: string; 
                     aria-label={`${longDay(date)}, ${ms > 0 ? formatDuration(ms) : 'nothing'}`}
                     title={`${longDay(date)}, ${ms > 0 ? formatDuration(ms) : 'nothing'}`}
                     className={clsx(
-                      'size-[15px]',
+                      'aspect-square',
                       HEAT[heatLevel(ms, most)],
                       date === picked && 'outline outline-2 outline-offset-1 outline-mark',
                     )}

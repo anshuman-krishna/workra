@@ -16,6 +16,8 @@
     --rule: light-dark(#cbd5cd, #303c44);
     --mark: light-dark(#fbd24e, #dcae34);
     --on-mark: #18222c;
+    /* the marker under a word. on dark paper it has to stay darker than the word. */
+    --stroke: light-dark(#fbd24e, #776019);
     --bad: light-dark(#a52a24, #f0918a);
 
     --heat-0: light-dark(#e7ede5, #1d262c);
@@ -76,11 +78,7 @@
 @layer components {
   /* a highlighter stroke through the lower half of the word. */
   .marked {
-    background: linear-gradient(transparent 58%, var(--mark) 58%, var(--mark) 92%, transparent 92%);
-  }
-  :root[data-theme='dark'] .marked,
-  .marked {
-    text-decoration-line: none;
+    background: linear-gradient(transparent 58%, var(--stroke) 58% 92%, transparent 92%);
   }
 
   .link {

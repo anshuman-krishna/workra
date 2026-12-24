@@ -168,7 +168,7 @@ export function Dialog({
         onClose();
       }}
       onMouseDown={(e) => e.target === ref.current && onClose()}
-      className="m-auto max-h-[92dvh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto rounded border border-rule bg-sheet p-0 text-ink shadow-sheet backdrop:bg-[rgb(10_16_22/0.45)]"
+      className="m-auto max-h-[92dvh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto rounded border border-rule bg-sheet p-0 text-ink shadow-lifted backdrop:bg-[rgb(10_16_22/0.45)]"
     >
       <div className="p-5 sm:p-7">
         <div className="mb-5 flex items-baseline justify-between gap-4">

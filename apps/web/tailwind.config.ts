@@ -29,7 +29,7 @@ export default {
       heading: ['"Besley Variable"', 'Georgia', 'serif'],
     },
     borderRadius: { none: '0', DEFAULT: '2px', full: '9999px' },
-    boxShadow: { sheet: '0 12px 40px rgb(10 16 22 / 0.28)' },
+    boxShadow: { lifted: '0 12px 40px rgb(10 16 22 / 0.28)' },
     extend: {
       fontSize: {
         sm: ['0.8125rem', '1.25rem'],

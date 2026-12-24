@@ -110,7 +110,7 @@ function Grid({
         <caption className="sr-only">hours per room and day</caption>
         <thead>
           <tr className="border-b border-ink text-left">
-            <th scope="col" className="w-[24%] py-2 font-medium">
+            <th scope="col" className="sticky left-0 w-[24%] bg-paper py-2 font-medium">
               room
             </th>
             {days.map((day) => (
@@ -138,7 +138,7 @@ function Grid({
             const mine = entries.filter((e) => e.roomId === id);
             return (
               <tr key={id} className="border-b border-rule">
-                <th scope="row" className="py-2.5 pr-4 text-left font-normal">
+                <th scope="row" className="sticky left-0 bg-paper py-2.5 pr-4 text-left font-normal">
                   {name}
                 </th>
                 {days.map((day) => (
@@ -153,7 +153,7 @@ function Grid({
         </tbody>
         <tfoot>
           <tr className="total font-semibold">
-            <th scope="row" className="py-2.5 text-left font-semibold">
+            <th scope="row" className="sticky left-0 bg-paper py-2.5 text-left font-semibold">
               total
             </th>
             {days.map((day) => (

@@ -41,7 +41,7 @@ function Idle() {
       onSubmit={form.onSubmit}
       noValidate
       aria-label="start the timer"
-      className="border-rule bg-paper max-sm:border-t sm:border-b"
+      className="group border-rule bg-paper max-sm:border-t sm:border-b"
     >
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-2.5 sm:flex-nowrap sm:px-6">
         <Input
@@ -51,7 +51,7 @@ function Idle() {
           placeholder="what are you about to do?"
           autoComplete="off"
           maxLength={200}
-          wrap="w-full sm:flex-1"
+          wrap="min-w-0 flex-1"
           className="border-transparent bg-transparent !px-0 sm:text-lg"
         />
         <Select
@@ -60,7 +60,8 @@ function Idle() {
           name="roomId"
           value={roomId ?? ''}
           onChange={(e) => setPicked(e.target.value)}
-          wrap="min-w-0 flex-1 sm:max-w-56"
+          // a phone only has room for this once you start typing.
+          wrap="max-sm:order-first max-sm:hidden max-sm:w-full max-sm:group-focus-within:block sm:w-56"
         >
           {rooms?.map((r) => (
             <option key={r.id} value={r.id}>

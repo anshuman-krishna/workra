@@ -27,7 +27,7 @@ export function Providers({ children }: { children: ReactNode }) {
         toastOptions={{
           unstyled: true,
           classNames: {
-            toast: 'w-full rounded bg-ink px-4 py-3 text-sm font-medium text-paper shadow-sheet',
+            toast: 'w-full rounded bg-ink px-4 py-3 text-sm font-medium text-paper shadow-lifted',
             error: 'border-l-4 border-mark',
             icon: 'hidden',
           },

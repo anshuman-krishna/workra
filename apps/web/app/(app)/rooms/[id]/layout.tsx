@@ -29,7 +29,7 @@ export default function RoomLayout({ children }: { children: ReactNode }) {
           {room.archived && <p className="mt-2 text-faded">archived. you can still read all of it and print reports.</p>}
           <nav
             aria-label="in this room"
-            className="mb-10 mt-6 flex gap-x-6 overflow-x-auto border-b border-ink"
+            className="mb-10 mt-6 flex flex-wrap gap-x-6 border-b border-ink pb-1.5"
           >
             {['', ...TABS, ...(room.role === 'owner' ? ['settings'] : [])].map((tab) => {
               const href = tab ? `${base}/${tab}` : base;
@@ -39,7 +39,7 @@ export default function RoomLayout({ children }: { children: ReactNode }) {
                   key={tab}
                   href={href}
                   aria-current={here ? 'page' : undefined}
-                  className={clsx('pb-2.5 pt-1', here ? 'font-medium' : 'text-faded hover:text-ink')}
+                  className={clsx('py-1', here ? 'font-medium' : 'text-faded hover:text-ink')}
                 >
                   <span className={clsx(here && 'marked')}>{tab || 'overview'}</span>
                 </Link>

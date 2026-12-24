@@ -89,7 +89,7 @@ function FileRow({ file }: { file: PublicFile }) {
         <button
           type="button"
           onClick={() => open.mutate(file.id)}
-          className="min-w-0 flex-1 truncate text-left font-medium hover:underline"
+          className="min-w-0 truncate text-left font-medium hover:underline max-sm:w-full sm:flex-1"
         >
           {file.name}
         </button>
