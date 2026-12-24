@@ -110,12 +110,14 @@ export default function RoomCalendarPage() {
                                   <span className="sr-only"> {longMonth(date)} </span>
                                 </span>
                                 {ms > 0 && (
-                                  <span className="figures flex items-center gap-1.5 text-faded">
-                                    <span className="max-sm:sr-only">{formatDuration(ms)}</span>
-                                    <span className={clsx('size-3', HEAT[heatLevel(ms, most)])} />
-                                  </span>
+                                  <span className={clsx('size-3', HEAT[heatLevel(ms, most)])} />
                                 )}
                               </span>
+                              {ms > 0 && (
+                                <span className="figures text-sm text-faded max-sm:sr-only">
+                                  {formatDuration(ms)}
+                                </span>
+                              )}
                               {here.map((e) => (
                                 // a phone has room for a mark. the title is in the day below.
                                 <span key={e.id} className="mt-1 w-full max-sm:h-1.5 max-sm:bg-ink">

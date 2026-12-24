@@ -66,14 +66,14 @@ const RoomTable = ({ rooms }: { rooms: PublicRoom[] }) => {
           <th scope="col" className="py-2 font-medium">
             name
           </th>
-          <th scope="col" className="py-2 font-medium max-sm:hidden">
+          <th scope="col" className="py-2 pl-4 font-medium max-sm:hidden">
             you are
           </th>
-          <th scope="col" className="py-2 text-right font-medium">
+          <th scope="col" className="py-2 pl-4 text-right font-medium">
             people
           </th>
           {owned && (
-            <th scope="col" className="py-2 text-right font-medium">
+            <th scope="col" className="py-2 pl-4 text-right font-medium">
               rate
             </th>
           )}
@@ -82,15 +82,15 @@ const RoomTable = ({ rooms }: { rooms: PublicRoom[] }) => {
       <tbody className="figures">
         {rooms.map((room) => (
           <tr key={room.id} className="relative border-b border-rule hover:bg-shade">
-            <th scope="row" className="py-4 pr-4 text-left font-heading text-lg font-semibold">
+            <th scope="row" className="py-4 text-left font-heading text-lg font-semibold">
               <Link href={`/rooms/${room.id}`} className="after:absolute after:inset-0">
                 {room.name}
               </Link>
             </th>
-            <td className="py-4 text-faded max-sm:hidden">{room.role}</td>
-            <td className="py-4 text-right">{room.memberCount}</td>
+            <td className="py-4 pl-4 text-faded max-sm:hidden">{room.role}</td>
+            <td className="py-4 pl-4 text-right">{room.memberCount}</td>
             {owned && (
-              <td className="py-4 text-right">
+              <td className="py-4 pl-4 text-right">
                 {room.billing && room.billing.hourlyRate !== null && (
                   <>
                     {formatMoney(room.billing.hourlyRate, room.billing.currency)}

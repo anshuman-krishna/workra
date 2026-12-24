@@ -84,8 +84,10 @@ export default function Home() {
       </header>
       <main>
         <div className="max-w-2xl pb-14 pt-10 sm:pb-20 sm:pt-20">
-          <h1 className="!text-4xl sm:!text-6xl sm:!leading-[1.05]">
-            one room per client, one statement at the end
+          <h1 className="!text-[clamp(1.6rem,7.6vw,2.25rem)] sm:!text-6xl sm:!leading-[1.05]">
+            one room per client,
+            <br /> one statement
+            <br /> at the end
           </h1>
           <p className="mb-8 mt-6 max-w-[52ch] text-lg">
             workra keeps the hours, tasks, files and messages of a client in one place. when it is
