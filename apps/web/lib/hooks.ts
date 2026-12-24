@@ -1,9 +1,10 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { can, type PublicSession } from '@workra/shared';
+import type { PublicSession } from '@workra/shared';
 import { useSyncExternalStore } from 'react';
 import { useAuth } from './auth';
+import { mayChange, menuFor, workRooms } from './may';
 import { meQuery, roomsQuery } from './queries';
 
 let now = Date.now();
@@ -28,31 +29,22 @@ function subscribe(watcher: () => void) {
 // one interval for the whole page, however many clocks are on it.
 export const useNow = () => useSyncExternalStore(subscribe, () => now, () => now);
 
-// rooms you can put time into.
 export function useWorkRooms() {
   const { data } = useQuery(roomsQuery);
-  return data?.filter((r) => !r.archived && can(r.role, 'time.track'));
+  return data && workRooms(data);
 }
 
-// your own finished entries, as long as the room is open and you still work in it.
 export function useMayChange() {
-  const rooms = useWorkRooms();
-  return (entry: PublicSession) =>
-    entry.endTime !== null && Boolean(rooms?.some((r) => r.id === entry.roomId));
+  const { data: rooms = [] } = useQuery(roomsQuery);
+  return (entry: PublicSession) => mayChange(entry, rooms);
 }
 
-// the menu. undefined until it's known whether you keep time: someone who is only a client has
-// no use for a timesheet, and shouldn't see it flash past.
+// undefined until it's known whether you keep time, so a client doesn't see a timesheet
+// flash past.
 export function usePages(): string[] | undefined {
   const admin = useAuth((s) => s.user?.role === 'admin');
   const { data, isError } = useQuery(meQuery);
-  if (!data && !isError) return undefined;
-  return [
-    'today',
-    ...(data?.keepsTime === false ? [] : ['timesheet', 'calendar']),
-    'rooms',
-    ...(admin ? ['admin'] : []),
-  ];
+  return data || isError ? menuFor({ admin, keepsTime: data?.keepsTime ?? true }) : undefined;
 }
 
 export function useRefetchAll() {
