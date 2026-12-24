@@ -1,24 +1,32 @@
-import mongoose, { Schema, model, type HydratedDocument, type Model } from 'mongoose';
-import { baseSchemaOptions } from '../utils/schema-transform.js';
+import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
+import { CURRENCIES, type Currency } from '@workra/shared';
 
 export interface IRoom {
-  _id: mongoose.Types.ObjectId;
+  _id: Types.ObjectId;
   name: string;
-  ownerId: mongoose.Types.ObjectId;
-  inviteCode: string;
+  ownerId: Types.ObjectId;
+  archivedAt: Date | null;
+  // smallest currency unit per hour. applies to entries that don't carry their own rate.
+  hourlyRate: number | null;
+  currency: Currency;
+  taxPercent: number | null;
+  clientDetails: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-const roomSchema = new Schema(
+const roomSchema = new Schema<IRoom>(
   {
-    name: { type: String, required: true, trim: true, minlength: 1, maxlength: 80 },
+    name: { type: String, required: true, trim: true, maxlength: 80 },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    inviteCode: { type: String, required: true, unique: true, index: true, uppercase: true },
+    archivedAt: { type: Date, default: null },
+    hourlyRate: { type: Number, default: null, min: 0 },
+    currency: { type: String, enum: CURRENCIES, default: 'EUR' },
+    taxPercent: { type: Number, default: null, min: 0, max: 50 },
+    clientDetails: { type: String, default: null, maxlength: 1000 },
   },
-  baseSchemaOptions,
+  { timestamps: true },
 );
 
 export type RoomDoc = HydratedDocument<IRoom>;
-
-export const Room: Model<IRoom> = model<IRoom>('Room', roomSchema);
+export const Room = model<IRoom>('Room', roomSchema);

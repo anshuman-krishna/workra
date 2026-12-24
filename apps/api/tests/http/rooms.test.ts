@@ -1,21 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import request from 'supertest';
-import { setupTestDb, teardownTestDb, clearCollections } from '../setup.js';
+import { useDatabase } from '../setup.js';
 import { createApp } from '../../src/app.js';
 
 const app = createApp();
 
-beforeAll(async () => {
-  await setupTestDb();
-});
-
-afterAll(async () => {
-  await teardownTestDb();
-});
-
-beforeEach(async () => {
-  await clearCollections();
-});
+useDatabase();
 
 async function signupAndGetToken(email: string): Promise<string> {
   const res = await request(app)
@@ -78,12 +68,12 @@ describe('room controller (http)', () => {
     const res = await request(app)
       .post('/api/v1/rooms/join')
       .set('Authorization', `Bearer ${token}`)
-      .send({ code: 'FAKE00' });
+      .send({ code: 'FAKEF-AKE22' });
 
     expect(res.status).toBe(404);
   });
 
-  it('GET /api/v1/rooms/:id/invite only works for room owner', async () => {
+  it('only the owner can create an invite', async () => {
     const ownerToken = await signupAndGetToken('own@example.com');
     const otherToken = await signupAndGetToken('oth@example.com');
 
@@ -91,20 +81,13 @@ describe('room controller (http)', () => {
       .post('/api/v1/rooms')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ name: 'invite room' });
+    const invites = `/api/v1/rooms/${created.body.room.id}/invites`;
 
-    const roomId = created.body.room.id;
+    const ownerRes = await request(app).post(invites).set('Authorization', `Bearer ${ownerToken}`);
+    expect(ownerRes.status).toBe(201);
+    expect(ownerRes.body.invite.code).toMatch(/^[A-Z2-9]{10}$/);
 
-    // owner sees the invite
-    const ownerRes = await request(app)
-      .get(`/api/v1/rooms/${roomId}/invite`)
-      .set('Authorization', `Bearer ${ownerToken}`);
-    expect(ownerRes.status).toBe(200);
-    expect(ownerRes.body.invite.code).toBeTruthy();
-
-    // outsider gets 403 (not a member)
-    const otherRes = await request(app)
-      .get(`/api/v1/rooms/${roomId}/invite`)
-      .set('Authorization', `Bearer ${otherToken}`);
+    const otherRes = await request(app).post(invites).set('Authorization', `Bearer ${otherToken}`);
     expect(otherRes.status).toBe(403);
   });
 });

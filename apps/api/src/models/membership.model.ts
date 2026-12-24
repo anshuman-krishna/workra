@@ -1,36 +1,24 @@
-import mongoose, { Schema, model, type HydratedDocument, type Model } from 'mongoose';
-import { baseSchemaOptions } from '../utils/schema-transform.js';
+import { Schema, model, type Types } from 'mongoose';
+import { ROOM_ROLES, type RoomRole } from '@workra/shared';
 
 export interface IMembership {
-  _id: mongoose.Types.ObjectId;
-  userId: mongoose.Types.ObjectId;
-  roomId: mongoose.Types.ObjectId;
-  role: 'owner' | 'collaborator' | 'client';
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  roomId: Types.ObjectId;
+  role: RoomRole;
   joinedAt: Date;
-  createdAt: Date;
-  updatedAt: Date;
 }
 
-const membershipSchema = new Schema(
+const membershipSchema = new Schema<IMembership>(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     roomId: { type: Schema.Types.ObjectId, ref: 'Room', required: true, index: true },
-    role: {
-      type: String,
-      enum: ['owner', 'collaborator', 'client'],
-      required: true,
-      default: 'collaborator',
-    },
+    role: { type: String, enum: ROOM_ROLES, required: true, default: 'collaborator' },
     joinedAt: { type: Date, default: () => new Date() },
   },
-  baseSchemaOptions,
+  { timestamps: true },
 );
 
 membershipSchema.index({ userId: 1, roomId: 1 }, { unique: true });
 
-export type MembershipDoc = HydratedDocument<IMembership>;
-
-export const Membership: Model<IMembership> = model<IMembership>(
-  'Membership',
-  membershipSchema,
-);
+export const Membership = model<IMembership>('Membership', membershipSchema);

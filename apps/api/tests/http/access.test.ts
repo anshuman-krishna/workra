@@ -1,0 +1,207 @@
+import { Types } from 'mongoose';
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import type { RoomRole } from '@workra/shared';
+import { createApp } from '../../src/app.js';
+import * as eventService from '../../src/services/event.service.js';
+import * as fileService from '../../src/services/file.service.js';
+import * as messageService from '../../src/services/message.service.js';
+import * as roomService from '../../src/services/room.service.js';
+import * as sessionService from '../../src/services/session.service.js';
+import * as taskService from '../../src/services/task.service.js';
+import { addMember, newRoom, newUser, useDatabase } from '../setup.js';
+
+useDatabase();
+const app = createApp();
+
+type Method = 'get' | 'post' | 'patch' | 'delete';
+type Who = RoomRole | 'outsider' | 'removed';
+
+const range = 'from=2026-04-01&to=2026-04-30';
+const body = { from: '2026-04-01', to: '2026-04-30' };
+const entry = {
+  intent: 'sneaking in',
+  startTime: '2026-04-02T09:00:00Z',
+  endTime: '2026-04-02T10:00:00Z',
+};
+const all: RoomRole[] = ['owner', 'collaborator', 'client'];
+const team: RoomRole[] = ['owner', 'collaborator'];
+const owner: RoomRole[] = ['owner'];
+
+// every route that touches a room, and who may use it. ids in braces are filled in with
+// things that belong to the owner.
+const routes: Array<[Method, string, RoomRole[], object?]> = [
+  ['get', '/rooms/{room}', all],
+  ['patch', '/rooms/{room}', owner, { name: 'renamed' }],
+  ['get', '/rooms/{room}/members', all],
+  ['patch', '/rooms/{room}/members/{member}', owner, { role: 'client' }],
+  ['delete', '/rooms/{room}/members/{member}', owner],
+  ['get', '/rooms/{room}/invites', owner],
+  ['post', '/rooms/{room}/invites', owner, {}],
+  ['get', '/rooms/{room}/sessions', all],
+  ['get', '/rooms/{room}/tasks', all],
+  ['post', '/rooms/{room}/tasks', team, { title: 'a task' }],
+  ['get', '/rooms/{room}/files', all],
+  ['get', '/rooms/{room}/activity', all],
+  ['get', '/rooms/{room}/messages', all],
+  ['post', '/rooms/{room}/messages', all, { content: 'hello' }],
+  ['get', '/rooms/{room}/events', all],
+  ['post', '/rooms/{room}/events', team, { title: 'call', type: 'meeting', date: '2026-04-03' }],
+  ['get', `/rooms/{room}/calendar?${range}`, all],
+  ['get', `/rooms/{room}/report?${range}`, all],
+  ['get', `/rooms/{room}/report.csv?${range}`, all],
+  ['post', '/rooms/{room}/report/pdf', all, body],
+  ['get', '/rooms/{room}/shares', owner],
+  ['post', '/rooms/{room}/shares', owner, body],
+  ['post', '/sessions/start', team, { roomId: '{room}', intent: 'work' }],
+  ['post', '/sessions', team, { roomId: '{room}', ...entry }],
+  ['patch', '/sessions/{session}', owner, { intent: 'changed' }],
+  ['get', '/sessions/{session}/changes', all],
+  ['delete', '/sessions/{session}', owner],
+  ['get', '/tasks/{task}', all],
+  ['get', '/tasks/{task}/sessions', all],
+  ['patch', '/tasks/{task}', team, { title: 'changed' }],
+  ['delete', '/tasks/{task}', team],
+  ['get', '/files/{file}', all],
+  ['get', '/files/{file}/versions', all],
+  ['delete', '/files/{file}', owner],
+  ['delete', '/messages/{message}', owner],
+  ['delete', '/events/{event}', owner],
+];
+
+async function roomWithEverything() {
+  const { owner: boss, roomId } = await newRoom();
+  const bystander = await addMember(boss.id, roomId);
+  const [task, file, message, event, session] = await Promise.all([
+    taskService.createTask(boss.id, roomId, { title: 'theirs' }),
+    fileService.uploadFile(boss.id, roomId, { name: 'theirs.txt', buffer: Buffer.from('x') }),
+    messageService.sendMessage(boss.id, roomId, { content: 'theirs' }),
+    eventService.createEvent(boss.id, roomId, {
+      title: 'theirs',
+      type: 'deadline',
+      date: '2026-04-20',
+    }),
+    sessionService.createEntry(boss.id, {
+      roomId,
+      intent: 'theirs',
+      startTime: '2026-04-01T09:00:00Z',
+      endTime: '2026-04-01T10:00:00Z',
+    }),
+  ]);
+  const ids: Record<string, string> = {
+    room: roomId,
+    member: bystander.id,
+    task: task.id,
+    file: file.id,
+    message: message.id,
+    event: event.id,
+    session: session.id,
+  };
+  return { boss, roomId, fill: (text: string) => text.replace(/\{(\w+)\}/g, (_, k) => ids[k]) };
+}
+
+async function become(who: Who, boss: { id: string; bearer: string }, roomId: string) {
+  if (who === 'owner') return boss;
+  if (who === 'outsider') return newUser();
+  if (who !== 'removed') return addMember(boss.id, roomId, who);
+  const member = await addMember(boss.id, roomId);
+  await roomService.removeMember(boss.id, roomId, member.id);
+  return member;
+}
+
+describe('who can do what in a room', () => {
+  it.each(routes)('%s %s is for %j', async (method, path, allowed, payload) => {
+    for (const who of ['client', 'collaborator', 'outsider', 'removed', 'owner'] as const) {
+      const { boss, roomId, fill } = await roomWithEverything();
+      const person = await become(who, boss, roomId);
+      const res = await request(app)
+        [method](`/api/v1${fill(path)}`)
+        .set('Authorization', person.bearer)
+        .send(payload ? JSON.parse(fill(JSON.stringify(payload))) : undefined);
+
+      const expected = (allowed as Who[]).includes(who);
+      expect([who, res.status < 300]).toEqual([who, expected]);
+      if (!expected) expect([who, res.status]).toEqual([who, 403]);
+    }
+  });
+
+  it.each(routes)('%s %s needs a token', async (method, path, _allowed, payload) => {
+    const url = path.replace(/\{\w+\}/g, String(new Types.ObjectId()));
+    const res = await request(app)[method](`/api/v1${url}`).send(payload);
+    expect(res.status).toBe(401);
+  });
+
+  it.each(routes.filter(([, path]) => path.includes('{')))(
+    '%s %s says 404 for an id that is not one',
+    async (method, path, _allowed, payload) => {
+      const { bearer } = await newUser();
+      const res = await request(app)
+        [method](`/api/v1${path.replace(/\{\w+\}/g, 'not-an-id')}`)
+        .set('Authorization', bearer)
+        .send(payload);
+      expect(res.status).toBe(404);
+    },
+  );
+});
+
+describe('money', () => {
+  it('is only ever shown to the owner', async () => {
+    const { boss, roomId } = await roomWithEverything();
+    await roomService.updateRoom(boss.id, roomId, { hourlyRate: 7300, clientDetails: 'secret co' });
+    for (const role of ['collaborator', 'client'] as const) {
+      const { bearer } = await addMember(boss.id, roomId, role);
+      for (const path of [
+        '/rooms',
+        `/rooms/${roomId}`,
+        `/rooms/${roomId}/sessions`,
+        `/rooms/${roomId}/report?${range}`,
+        `/rooms/${roomId}/report.csv?${range}`,
+        '/users/me/today',
+      ]) {
+        const res = await request(app).get(`/api/v1${path}`).set('Authorization', bearer);
+        expect(res.status).toBe(200);
+        expect(res.text).not.toContain('73.00');
+        expect(res.text).not.toContain('7300');
+        expect(res.text).not.toContain('secret co');
+      }
+    }
+  });
+});
+
+describe('people', () => {
+  it('stops the timer of someone who is removed', async () => {
+    const { owner: boss, roomId } = await newRoom();
+    const member = await addMember(boss.id, roomId);
+    await sessionService.startSession(member.id, roomId, { intent: 'still going' });
+    await roomService.removeMember(boss.id, roomId, member.id);
+    expect(await sessionService.getActiveSession(member.id)).toBeNull();
+  });
+
+  it('cannot remove or demote the owner, and the owner cannot leave', async () => {
+    const { owner: boss, roomId } = await newRoom();
+    await expect(roomService.removeMember(boss.id, roomId, boss.id)).rejects.toThrow('owner');
+    await expect(roomService.setMemberRole(boss.id, roomId, boss.id, 'client')).rejects.toThrow('owner');
+    await expect(roomService.leaveRoom(boss.id, roomId)).rejects.toThrow('owner');
+  });
+
+  it('lets a member edit their own time but not a colleague’s', async () => {
+    const { owner: boss, roomId } = await newRoom();
+    const [a, b] = [await addMember(boss.id, roomId), await addMember(boss.id, roomId)];
+    const mine = await sessionService.createEntry(a.id, { roomId, ...entry });
+    await expect(sessionService.updateEntry(b.id, mine.id, { intent: 'x' })).rejects.toThrow('someone else');
+    await expect(sessionService.deleteEntry(b.id, mine.id)).rejects.toThrow('someone else');
+    await sessionService.updateEntry(a.id, mine.id, { intent: 'fixed' });
+  });
+
+  it('only accepts tasks from the same room on an entry', async () => {
+    const { owner: boss, roomId } = await newRoom();
+    const elsewhere = await newRoom();
+    const task = await taskService.createTask(elsewhere.owner.id, elsewhere.roomId, { title: 'x' });
+    await expect(
+      sessionService.createEntry(boss.id, { roomId, ...entry, linkedTaskId: task.id }),
+    ).rejects.toThrow('does not belong');
+    await expect(
+      sessionService.startSession(boss.id, roomId, { intent: 'x', linkedTaskId: task.id }),
+    ).rejects.toThrow('does not belong');
+  });
+});
