@@ -27,7 +27,7 @@ interface AuthResult {
   refreshExpiresAt: Date;
 }
 
-export function toPublicUser(user: IUser): PublicUser {
+function toPublicUser(user: IUser): PublicUser {
   return {
     id: String(user._id),
     name: user.name,

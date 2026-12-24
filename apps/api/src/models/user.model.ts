@@ -1,4 +1,4 @@
-import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
+import { Schema, model, type Types } from 'mongoose';
 
 export interface IUser {
   _id: Types.ObjectId;
@@ -25,5 +25,4 @@ const userSchema = new Schema<IUser>(
   { timestamps: true },
 );
 
-export type UserDoc = HydratedDocument<IUser>;
 export const User = model<IUser>('User', userSchema);

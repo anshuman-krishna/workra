@@ -1,4 +1,4 @@
-import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
+import { Schema, model, type Types } from 'mongoose';
 
 export interface IMessage {
   _id: Types.ObjectId;
@@ -23,5 +23,4 @@ const messageSchema = new Schema<IMessage>(
 
 messageSchema.index({ roomId: 1, deletedAt: 1, createdAt: -1 });
 
-export type MessageDoc = HydratedDocument<IMessage>;
 export const Message = model<IMessage>('Message', messageSchema);

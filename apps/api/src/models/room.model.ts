@@ -1,4 +1,4 @@
-import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
+import { Schema, model, type Types } from 'mongoose';
 import { CURRENCIES, type Currency } from '@workra/shared';
 
 export interface IRoom {
@@ -28,5 +28,4 @@ const roomSchema = new Schema<IRoom>(
   { timestamps: true },
 );
 
-export type RoomDoc = HydratedDocument<IRoom>;
 export const Room = model<IRoom>('Room', roomSchema);

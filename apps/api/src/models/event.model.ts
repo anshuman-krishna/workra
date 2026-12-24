@@ -1,4 +1,4 @@
-import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
+import { Schema, model, type Types } from 'mongoose';
 import { EVENT_TYPES, type EventType } from '@workra/shared';
 
 export interface IEvent {
@@ -27,5 +27,4 @@ const eventSchema = new Schema<IEvent>(
 
 eventSchema.index({ roomId: 1, date: 1 });
 
-export type EventDoc = HydratedDocument<IEvent>;
 export const EventModel = model<IEvent>('Event', eventSchema);

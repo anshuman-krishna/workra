@@ -1,4 +1,4 @@
-import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
+import { Schema, model, type Types } from 'mongoose';
 import { ACTIVITY_TYPES, type ActivityType } from '@workra/shared';
 
 export interface IActivityLog {
@@ -25,5 +25,4 @@ const activityLogSchema = new Schema<IActivityLog>(
 activityLogSchema.index({ roomId: 1, createdAt: -1 });
 activityLogSchema.index({ roomId: 1, type: 1, createdAt: -1 });
 
-export type ActivityLogDoc = HydratedDocument<IActivityLog>;
 export const ActivityLog = model<IActivityLog>('ActivityLog', activityLogSchema);
