@@ -2,18 +2,29 @@
   "name": "workra",
   "private": true,
   "version": "0.0.0",
+  "type": "module",
   "workspaces": [
     "apps/*",
     "packages/*"
   ],
   "scripts": {
+    "demo": "node scripts/demo.mjs",
     "dev:api": "npm run dev --workspace apps/api",
     "dev:web": "npm run dev --workspace apps/web",
-    "build:shared": "npm run build --workspace packages/shared",
     "build": "npm run build --workspaces --if-present",
-    "lint": "npm run lint --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint . --max-warnings 0",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   }
 }
