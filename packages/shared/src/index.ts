@@ -11,3 +11,4 @@ export * from './room.ts';
 export * from './session.ts';
 export * from './task.ts';
 export * from './types.ts';
+export * from './words.ts';

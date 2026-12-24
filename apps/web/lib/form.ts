@@ -1,11 +1,12 @@
 'use client';
 
+import { inWords } from '@workra/shared';
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { z } from 'zod';
 import { messageOf } from './api';
 
 // zod compiles validators with new Function where it can, which our csp forbids.
-z.config({ jitless: true });
+z.config({ jitless: true, customError: inWords });
 
 export interface FormState {
   errors: Record<string, string>;

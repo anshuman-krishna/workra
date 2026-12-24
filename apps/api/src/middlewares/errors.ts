@@ -1,9 +1,12 @@
+import { inWords } from '@workra/shared';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { MulterError } from 'multer';
 import { ZodError, z } from 'zod';
 import { AppError } from '../utils/errors.js';
 import { counters } from '../utils/counters.js';
 import { logger } from '../utils/logger.js';
+
+z.config({ customError: inWords });
 
 export const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json({ error: { code: 'not_found', message: 'route not found' } });
