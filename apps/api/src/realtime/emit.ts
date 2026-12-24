@@ -1,46 +1,26 @@
+import type { Types } from 'mongoose';
+import type { RoomTopic, UserTopic } from '@workra/shared';
 import { getIO } from './io.js';
-import type { PublicMessage, PublicSession, PublicTask } from '@workra/shared';
 
-// central emit surface. services call these instead of touching the io instance directly,
-// so realtime can be disabled (e.g., in tests) or swapped out without touching the service layer.
-//
-// all events are scoped to room:<roomId>. sockets subscribed to that channel receive them;
-// everyone else ignores them. if io isn't initialized yet, emits are silently dropped so
-// service code stays linear.
+type Id = string | Types.ObjectId;
 
-function channel(roomId: string): string {
-  return `room:${roomId}`;
+// a push says what changed, never what it changed to. browsers refetch over http, where
+// every read is checked, so nothing can leak to a socket that should have been closed.
+export function tellRoom(roomId: Id, topic: RoomTopic): void {
+  getIO()?.to(`room:${String(roomId)}`).emit('room:changed', { roomId: String(roomId), topic });
 }
 
-function emit(roomId: string, event: string, payload: unknown): void {
+export function tellUser(userId: Id, topic: UserTopic): void {
+  getIO()?.to(`user:${String(userId)}`).emit('user:changed', { topic });
+}
+
+export function closeRoomFor(userId: Id, roomId: Id): void {
+  getIO()?.in(`user:${String(userId)}`).socketsLeave(`room:${String(roomId)}`);
+  tellUser(userId, 'rooms');
+}
+
+export function disconnectSessions(sessionIds: string[]): void {
   const io = getIO();
-  if (!io) return;
-  io.to(channel(roomId)).emit(event, payload);
-}
-
-export function emitMessageCreated(roomId: string, message: PublicMessage): void {
-  emit(roomId, 'message:created', { message });
-}
-
-export function emitMessageDeleted(
-  roomId: string,
-  info: { id: string; roomId: string },
-): void {
-  emit(roomId, 'message:deleted', info);
-}
-
-export function emitSessionStarted(roomId: string, session: PublicSession): void {
-  emit(roomId, 'session:started', { session });
-}
-
-export function emitSessionStopped(roomId: string, session: PublicSession): void {
-  emit(roomId, 'session:stopped', { session });
-}
-
-// covers create/update/complete/delete. frontend invalidates the task list on any of these.
-export function emitTaskChanged(
-  roomId: string,
-  change: { type: 'created' | 'updated' | 'deleted'; task?: PublicTask; taskId?: string },
-): void {
-  emit(roomId, 'task:changed', change);
+  if (!io || sessionIds.length === 0) return;
+  io.in(sessionIds.map((id) => `session:${id}`)).disconnectSockets(true);
 }

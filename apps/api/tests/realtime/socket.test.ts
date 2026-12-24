@@ -1,154 +1,155 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import http from 'node:http';
-import { AddressInfo } from 'node:net';
-import { io as ioClient, Socket as ClientSocket } from 'socket.io-client';
-import { setupTestDb, teardownTestDb, clearCollections } from '../setup.js';
+import type { AddressInfo } from 'node:net';
+import { io as connectTo, type Socket } from 'socket.io-client';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { ClientToServerEvents, ServerToClientEvents } from '@workra/shared';
 import { createApp } from '../../src/app.js';
 import { initRealtime, shutdownRealtime } from '../../src/realtime/io.js';
 import * as authService from '../../src/services/auth.service.js';
-import * as roomService from '../../src/services/room.service.js';
 import * as messageService from '../../src/services/message.service.js';
+import * as roomService from '../../src/services/room.service.js';
+import * as sessionService from '../../src/services/session.service.js';
+import { signAccessToken } from '../../src/utils/jwt.js';
+import { addMember, newRoom, newUser, useDatabase } from '../setup.js';
 
-let httpServer: http.Server;
-let baseUrl: string;
+type Client = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+useDatabase();
+
+let server: http.Server;
+let url: string;
+const open: Client[] = [];
 
 beforeAll(async () => {
-  await setupTestDb();
-  const app = createApp();
-  httpServer = http.createServer(app);
-  initRealtime(httpServer);
-  await new Promise<void>((resolve) => httpServer.listen(0, resolve));
-  const address = httpServer.address() as AddressInfo;
-  baseUrl = `http://127.0.0.1:${address.port}`;
+  server = http.createServer(createApp());
+  initRealtime(server);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
-afterAll(async () => {
-  await shutdownRealtime();
-  await new Promise<void>((resolve) => httpServer.close(() => resolve()));
-  await teardownTestDb();
+afterEach(() => {
+  for (const socket of open.splice(0)) socket.disconnect();
 });
 
-beforeEach(async () => {
-  await clearCollections();
-});
+afterAll(() => shutdownRealtime());
 
-function connect(token: string): Promise<ClientSocket> {
+function connect(token?: string): Promise<Client> {
   return new Promise((resolve, reject) => {
-    const socket = ioClient(baseUrl, {
+    const socket: Client = connectTo(url, {
       auth: { token },
       transports: ['websocket'],
       reconnection: false,
       forceNew: true,
     });
+    open.push(socket);
     socket.once('connect', () => resolve(socket));
-    socket.once('connect_error', (err) => reject(err));
+    socket.once('connect_error', reject);
   });
 }
 
-function join(socket: ClientSocket, roomId: string): Promise<{ ok: boolean; error?: string }> {
-  return new Promise((resolve) => {
-    socket.emit('room:join', roomId, (res: { ok: boolean; error?: string }) => {
-      resolve(res);
-    });
-  });
-}
-
-describe('socket realtime', () => {
-  it('rejects connections without a token', async () => {
-    await expect(
-      new Promise((resolve, reject) => {
-        const s = ioClient(baseUrl, {
-          transports: ['websocket'],
-          reconnection: false,
-          forceNew: true,
-        });
-        s.once('connect', () => {
-          s.close();
-          reject(new Error('unexpected connection without token'));
-        });
-        s.once('connect_error', (err) => {
-          s.close();
-          resolve(err);
-        });
-      }),
-    ).resolves.toBeTruthy();
+const join = (socket: Client, roomId: string) =>
+  new Promise<{ ok: boolean; error?: string }>((resolve) => {
+    socket.emit('room:join', roomId, resolve);
   });
 
-  it('rejects connections with a bad token', async () => {
-    await expect(connect('not-a-valid-jwt')).rejects.toThrow();
+const nextChange = (socket: Client) =>
+  new Promise<{ roomId: string; topic: string }>((resolve) => socket.once('room:changed', resolve));
+
+const gone = (socket: Client) =>
+  new Promise<void>((resolve) => socket.once('disconnect', () => resolve()));
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('sockets', () => {
+  it('turns away connections without a token, or with a bad one', async () => {
+    await expect(connect()).rejects.toThrow('invalid access token');
+    await expect(connect('nope')).rejects.toThrow('invalid access token');
   });
 
-  it('authed socket can join its own room', async () => {
-    const auth = await authService.signup({
-      name: 'sock',
-      email: 'sock@example.com',
-      password: 'password123456',
-    });
-    const room = await roomService.createRoom(auth.user.id, 'sock room');
-
-    const socket = await connect(auth.accessToken);
-    try {
-      const res = await join(socket, room.id);
-      expect(res.ok).toBe(true);
-    } finally {
-      socket.close();
-    }
+  it('turns away a token whose sign-in has ended', async () => {
+    const user = await newUser();
+    await authService.logout(user.refreshToken);
+    await expect(connect(user.accessToken)).rejects.toThrow('invalid access token');
   });
 
-  it('room:join rejects a non-member', async () => {
-    const owner = await authService.signup({
-      name: 'owner',
-      email: 'owner@example.com',
-      password: 'password123456',
-    });
-    const outsider = await authService.signup({
-      name: 'out',
-      email: 'out@example.com',
-      password: 'password123456',
-    });
-    const room = await roomService.createRoom(owner.user.id, 'locked');
+  it('lets members into a room and nobody else', async () => {
+    const { owner, roomId } = await newRoom();
+    const outsider = await newUser();
+    expect(await join(await connect(owner.accessToken), roomId)).toEqual({ ok: true });
 
     const socket = await connect(outsider.accessToken);
-    try {
-      const res = await join(socket, room.id);
-      expect(res.ok).toBe(false);
-      expect(res.error).toMatch(/not a member/);
-    } finally {
-      socket.close();
-    }
+    expect(await join(socket, roomId)).toEqual({ ok: false, error: 'not a member of this room' });
+    expect(await join(socket, 'garbage')).toMatchObject({ ok: false });
+    expect(await join(socket, { $ne: null } as unknown as string)).toMatchObject({ ok: false });
   });
 
-  it('broadcasts message:created to sockets in the room', async () => {
-    const auth = await authService.signup({
-      name: 'bcast',
-      email: 'bcast@example.com',
-      password: 'password123456',
-    });
-    const room = await roomService.createRoom(auth.user.id, 'broadcast room');
+  it('says that something changed, without saying what', async () => {
+    const { owner, roomId } = await newRoom();
+    const member = await addMember(owner.id, roomId);
+    const socket = await connect(member.accessToken);
+    await join(socket, roomId);
 
-    const listener = await connect(auth.accessToken);
-    try {
-      const joinRes = await join(listener, room.id);
-      expect(joinRes.ok).toBe(true);
+    const change = nextChange(socket);
+    await messageService.sendMessage(owner.id, roomId, { content: 'the launch is off' });
+    expect(await change).toEqual({ roomId, topic: 'messages' });
+  });
 
-      const received = new Promise<{ message: { content: string } }>((resolve) => {
-        listener.once('message:created', (payload) => {
-          resolve(payload as { message: { content: string } });
-        });
-      });
+  it('keeps rooms apart', async () => {
+    const { owner, roomId } = await newRoom();
+    const other = await roomService.createRoom(owner.id, 'another room');
+    const socket = await connect(owner.accessToken);
+    await join(socket, other.id);
 
-      // send through the service; it calls emitMessageCreated internally
-      await messageService.sendMessage(auth.user.id, room.id, { content: 'realtime hi' });
+    let heard = false;
+    socket.on('room:changed', () => (heard = true));
+    await messageService.sendMessage(owner.id, roomId, { content: 'not for you' });
+    await pause(150);
+    expect(heard).toBe(false);
+  });
 
-      const payload = await Promise.race([
-        received,
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('broadcast timeout')), 2000),
-        ),
-      ]);
-      expect(payload.message.content).toBe('realtime hi');
-    } finally {
-      listener.close();
-    }
+  it('cuts a removed member off while their socket is still open', async () => {
+    const { owner, roomId } = await newRoom();
+    const member = await addMember(owner.id, roomId);
+    const socket = await connect(member.accessToken);
+    await join(socket, roomId);
+
+    await roomService.removeMember(owner.id, roomId, member.id);
+    let heard = false;
+    socket.on('room:changed', () => (heard = true));
+    await messageService.sendMessage(owner.id, roomId, { content: 'now that they are gone' });
+    await pause(150);
+
+    expect(heard).toBe(false);
+    expect(await join(socket, roomId)).toMatchObject({ ok: false });
+  });
+
+  it('drops the socket on sign-out', async () => {
+    const user = await newUser();
+    const closed = gone(await connect(user.accessToken));
+    await authService.logout(user.refreshToken);
+    await closed;
+  });
+
+  it('drops the socket when its token expires', async () => {
+    const user = await newUser();
+    const [sessionId] = user.refreshToken.split('.');
+    const now = Date.now();
+    const realNow = Date.now;
+    // signed 14m59s ago, so it has about a second left.
+    Date.now = () => now - (15 * 60 - 1) * 1000;
+    const token = signAccessToken(user.id, sessionId);
+    Date.now = realNow;
+
+    const closed = gone(await connect(token));
+    await closed;
+    expect(realNow() - now).toBeLessThan(5000);
+  });
+
+  it('tells your other tabs when a timer starts', async () => {
+    const { owner, roomId } = await newRoom();
+    const socket = await connect(owner.accessToken);
+    const change = new Promise((resolve) => socket.once('user:changed', resolve));
+    await sessionService.startSession(owner.id, roomId, { intent: 'wireframes' });
+    expect(await change).toEqual({ topic: 'timer' });
   });
 });
