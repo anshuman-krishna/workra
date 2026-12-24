@@ -342,6 +342,8 @@ export interface SearchResult {
   roomId: string;
   roomName: string;
   title: string;
+  // when the work was done or the file came in. null for things without a moment.
+  at: string | null;
 }
 
 export interface AdminStats {

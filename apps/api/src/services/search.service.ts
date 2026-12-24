@@ -30,12 +30,14 @@ export async function search(userId: string, q: string): Promise<SearchResult[]>
     kind: SearchResult['kind'],
     row: { _id: unknown; roomId: unknown },
     title: string,
+    at: Date | null = null,
   ): SearchResult => ({
     kind,
     id: String(row._id),
     roomId: String(row.roomId),
     roomName: nameOf.get(String(row.roomId)) ?? '',
     title,
+    at: at?.toISOString() ?? null,
   });
   return [
     ...rooms
@@ -43,7 +45,7 @@ export async function search(userId: string, q: string): Promise<SearchResult[]>
       .slice(0, PER_KIND)
       .map((r) => hit('room', { _id: r._id, roomId: r._id }, r.name)),
     ...tasks.map((t) => hit('task', t, t.title)),
-    ...sessions.map((s) => hit('session', s, s.intent)),
-    ...files.map((f) => hit('file', f, f.name)),
+    ...sessions.map((s) => hit('session', s, s.intent, s.startTime)),
+    ...files.map((f) => hit('file', f, f.name, f.createdAt)),
   ];
 }

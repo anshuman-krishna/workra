@@ -6,6 +6,7 @@ import clsx from 'clsx';
 import { useRouter } from 'next/navigation';
 import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { api, query } from '@/lib/api';
+import { dayOf, shortDay } from '@/lib/format';
 import { roomsQuery } from '@/lib/queries';
 import { currentTheme, setTheme } from '@/lib/theme';
 
@@ -84,7 +85,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       .map((r) => ({
         key: r.id,
         title: r.title,
-        about: `${KIND[r.kind]}, ${r.roomName}`,
+        about: [r.at && shortDay(dayOf(r.at)), r.roomName, KIND[r.kind]].filter(Boolean).join(', '),
         run: go(PLACE[r.kind](r)),
       })),
   ];
@@ -113,7 +114,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
         onClose();
       }}
       onMouseDown={(e) => e.target === dialog.current && onClose()}
-      className="mx-auto mt-[12vh] w-[min(38rem,calc(100vw-1.5rem))] rounded border border-rule bg-sheet p-0 text-ink shadow-sheet backdrop:bg-[rgb(10_16_22/0.45)]"
+      className="mx-auto mt-[12vh] w-[min(38rem,calc(100vw-1.5rem))] rounded border border-rule bg-sheet p-0 text-ink shadow-lifted backdrop:bg-[rgb(10_16_22/0.45)]"
     >
       <input
         autoFocus

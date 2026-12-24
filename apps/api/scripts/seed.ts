@@ -2,6 +2,8 @@ import { pathToFileURL } from 'node:url';
 import { connectDatabase, disconnectDatabase } from '../src/db/connect.js';
 import { ActivityLog } from '../src/models/activity-log.model.js';
 import { AuthSession } from '../src/models/auth-session.model.js';
+import { FileModel } from '../src/models/file.model.js';
+import { Membership } from '../src/models/membership.model.js';
 import { Message } from '../src/models/message.model.js';
 import { Room } from '../src/models/room.model.js';
 import { Session } from '../src/models/session.model.js';
@@ -17,7 +19,6 @@ import * as tasks from '../src/services/task.service.js';
 // of work.
 export const DEMO = { email: 'ines@example.com', password: 'demo-workspace' };
 
-const DAY = 86_400_000;
 const MINUTE = 60_000;
 
 const localDay = (offset: number, hour = 0, minute = 0) => {
@@ -30,6 +31,9 @@ const isoDay = (offset: number) => {
   const d = localDay(offset, 12);
   return new Date(d.getTime() - d.getTimezoneOffset() * MINUTE).toISOString().slice(0, 10);
 };
+
+// mongoose guards createdAt unless told otherwise.
+const BACKDATE = { timestamps: false, overwriteImmutable: true };
 
 interface Work {
   intent: string;
@@ -182,7 +186,7 @@ export async function seed(): Promise<void> {
     await Room.updateOne(
       { _id: roomId },
       { $set: { createdAt: localDay(-client.since, 8) } },
-      { timestamps: false },
+      BACKDATE,
     );
 
     const taskIds = new Map<string, string>();
@@ -242,6 +246,11 @@ export async function seed(): Promise<void> {
     rows.push(log({ intent: 'translate the booking pages', task: 'Portuguese and English copy' }, harbour, localDay(offset, 10, 30), 100, marta.id));
   }
   await Session.insertMany(rows);
+  for (const room of made) {
+    await Membership.updateMany({ roomId: room.roomId }, { $set: { joinedAt: localDay(-room.since, 8) } });
+  }
+  await Membership.updateOne({ userId: marta.id }, { $set: { joinedAt: localDay(-22, 11) } });
+  await Membership.updateOne({ userId: teresa.id }, { $set: { joinedAt: localDay(-21, 9) } });
 
   const day = (offset: number) => isoDay(offset);
   await events.createEvent(ines.id, harbour.roomId, { title: 'Show the map to Teresa', type: 'meeting', date: day(3) });
@@ -265,11 +274,13 @@ export async function seed(): Promise<void> {
     })),
   );
 
-  const upload = (userId: string, name: string, text: string) =>
-    files.uploadFile(userId, harbour.roomId, { name, buffer: Buffer.from(text) });
-  await upload(ines.id, 'winter timetable.csv', 'route,departs,arrives\nCais do Sodre to Cacilhas,07:10,07:20\nCais do Sodre to Cacilhas,07:30,07:40\n');
-  await upload(marta.id, 'booking copy en.md', '# booking\n\nwhere are you going?\n');
-  await upload(marta.id, 'booking copy en.md', '# booking\n\nwhere to, and when?\n\nbicycles travel free outside rush hour.\n');
+  const upload = async (ago: number, userId: string, name: string, text: string) => {
+    const { id } = await files.uploadFile(userId, harbour.roomId, { name, buffer: Buffer.from(text) });
+    await FileModel.updateOne({ _id: id }, { $set: { createdAt: localDay(-ago, 15) } }, BACKDATE);
+  };
+  await upload(12, teresa.id, 'winter timetable.csv', 'route,departs,arrives\nCais do Sodre to Cacilhas,07:10,07:20\nCais do Sodre to Cacilhas,07:30,07:40\n');
+  await upload(8, marta.id, 'booking copy en.md', '# booking\n\nwhere are you going?\n');
+  await upload(1, marta.id, 'booking copy en.md', '# booking\n\nwhere to, and when?\n\nbicycles travel free outside rush hour.\n');
 
   // the services just wrote a burst of "today" into the log. replace it with the history
   // the rows above describe.
@@ -292,7 +303,7 @@ export async function seed(): Promise<void> {
     ]),
     { userId: marta.id, roomId: harbour.roomId, type: 'room_joined', createdAt: localDay(-22, 11) },
     { userId: teresa.id, roomId: harbour.roomId, type: 'room_joined', createdAt: localDay(-21, 9) },
-    { userId: marta.id, roomId: harbour.roomId, type: 'file_versioned', metadata: { name: 'booking copy en.md', version: 2 }, createdAt: new Date(Date.now() - DAY) },
+    { userId: marta.id, roomId: harbour.roomId, type: 'file_versioned', metadata: { name: 'booking copy en.md', version: 2 }, createdAt: localDay(-1, 15) },
   ]);
 
   // signing up signed all three of them in. nobody is.
