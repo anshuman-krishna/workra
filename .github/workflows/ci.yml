@@ -1,0 +1,126 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, typecheck, build]
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run ${{ matrix.task }}
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest one "engines" allows, and the two after it.
+        node: ['22.13.0', '24', '26']
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:e2e
+      - &traces
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: traces-${{ github.job }}
+          path: test-results
+          retention-days: 7
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - name: compose refuses to start without a database password
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          if docker compose config --quiet; then exit 1; fi
+      - name: settings, made the way the readme says
+        run: |
+          cp .env.example .env
+          sed -i "s/^MONGO_PASSWORD=$/&$(openssl rand -hex 24)/" .env
+          sed -i "s/^ACCESS_TOKEN_SECRET=$/&$(openssl rand -hex 48)/" apps/api/.env
+          # something on the runner may already have 80 and 443.
+          printf '%s\n' HTTP_PORT=4080 HTTPS_PORT=4443 WEB_ORIGIN=https://localhost:4443 >> .env
+      - name: caddy is the only one with ports
+        run: |
+          docker compose config --format json |
+            jq --exit-status '[.services | to_entries[] | select(.value.ports) | .key] == ["caddy"]'
+      - run: docker compose build
+      - name: the settings stayed out of the images
+        run: |
+          for service in api web; do
+            found=$(docker compose run --rm --no-deps -T "$service" find / -xdev -name '.env*')
+            test -z "$found" || { echo "$service has $found"; exit 1; }
+          done
+      - run: docker compose up --detach --wait --wait-timeout 180
+      - name: nothing we wrote runs as root
+        run: |
+          for service in api web; do
+            test "$(docker compose exec -T "$service" id -u)" != 0
+          done
+      - *node
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: people can work in it
+        run: npm run test:e2e -- --project desktop --grep 'signing in leads|clock|statement|file|message'
+        env:
+          E2E_URL: https://localhost:4443
+      - name: no errors in the logs
+        run: |
+          docker compose logs --no-log-prefix api > api.log
+          if grep -E '"level":[56]0' api.log; then exit 1; fi
+      - if: failure()
+        run: docker compose logs
+      - *traces
+      - if: always()
+        run: docker compose down --volumes
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - run: npm audit --omit=dev --audit-level=high
+      - run: pipx run zizmor==1.33.1 --offline .github/workflows

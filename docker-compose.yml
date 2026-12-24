@@ -66,8 +66,13 @@ services:
     volumes:
       - mongo-data:/data/db
     networks: [back]
+    user: mongodb
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      # by its name, not localhost: the very first start happens on localhost alone, to make
+      # the user, and then once more for real.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/mongo/27017"]
       interval: 10s
       timeout: 5s
       start_period: 60s
