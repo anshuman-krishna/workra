@@ -58,7 +58,7 @@ interface FieldProps {
 }
 
 const control =
-  'w-full rounded border border-faded/60 bg-sheet px-3 text-ink placeholder:text-faded aria-[invalid=true]:border-bad';
+  'w-full rounded border border-faded bg-sheet px-3 text-ink placeholder:text-faded aria-[invalid=true]:border-bad';
 
 function useField({ label, error, hint, hideLabel, wrap }: FieldProps) {
   const id = useId();

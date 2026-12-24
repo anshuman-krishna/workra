@@ -152,7 +152,7 @@ function Composer({ roomId }: { roomId: string }) {
             submit();
           }
         }}
-        className="w-full resize-none rounded border border-faded/60 bg-sheet px-3 py-2 placeholder:text-faded"
+        className="w-full resize-none rounded border border-faded bg-sheet px-3 py-2 placeholder:text-faded"
       />
       {attached.length > 0 && (
         <p className="mt-1 text-sm">

@@ -15,14 +15,15 @@ export function Statement({ report }: { report: SharedReport }) {
   const rates = new Set(sessions.map((s) => s.rate).filter((r) => r !== null));
   const manyRates = rates.size > 1;
   const people = new Set(sessions.map((s) => s.who));
-  const columns = 3 + (billing ? 1 : 0) + (manyRates ? 1 : 0);
+  const columns = 2 + (billing ? 1 : 0) + (manyRates ? 1 : 0);
 
   return (
     <article className="border border-rule bg-sheet px-5 py-8 sm:px-12 sm:py-12">
       <header className="mb-10">
         <h1>{report.roomName}</h1>
         <p className="mt-2 text-faded">
-          {fullDay(range.from)} to {fullDay(range.to)}, prepared by {report.preparedBy}
+          {fullDay(range.from)} to {fullDay(range.to)},{' '}
+          {report.person && `only the time of ${report.person}, `}prepared by {report.preparedBy}
         </p>
       </header>
 
@@ -39,22 +40,22 @@ export function Statement({ report }: { report: SharedReport }) {
         <table className="figures w-full">
           <thead>
             <tr className="border-b border-ink text-left text-sm">
-              <th scope="col" className="w-28 py-2 font-medium">
+              <th scope="col" className="w-28 py-2 font-medium max-sm:hidden">
                 when
               </th>
               <th scope="col" className="py-2 font-medium">
                 work
               </th>
-              <th scope="col" className="w-20 py-2 text-right font-medium">
+              <th scope="col" className="py-2 text-right font-medium sm:w-20">
                 time
               </th>
               {manyRates && (
-                <th scope="col" className="w-24 py-2 text-right font-medium">
+                <th scope="col" className="py-2 pl-3 text-right font-medium sm:w-24">
                   rate
                 </th>
               )}
               {billing && (
-                <th scope="col" className="w-28 py-2 text-right font-medium">
+                <th scope="col" className="py-2 pl-3 text-right font-medium sm:w-28">
                   amount
                 </th>
               )}
@@ -63,23 +64,27 @@ export function Statement({ report }: { report: SharedReport }) {
           <tbody>
             {sessions.map((s, i) => (
               <tr key={s.startTime + s.who} className="border-b border-rule align-baseline">
-                <td className="py-3 pr-3">
+                <td className="py-3 pr-3 max-sm:hidden">
                   {s.day !== sessions[i - 1]?.day && shortDay(s.day)}
                   <span className="block text-sm text-faded">
                     {timeOf(s.startTime, range.tz)} to {timeOf(s.endTime, range.tz)}
                   </span>
                 </td>
                 <td className="py-3 pr-3">
+                  {/* no room for a column of its own on a phone. */}
+                  <span className="block text-sm text-faded sm:hidden">
+                    {shortDay(s.day)}, {timeOf(s.startTime, range.tz)} to {timeOf(s.endTime, range.tz)}
+                  </span>
                   {s.intent}
                   {s.summary && <span className="block text-faded">{s.summary}</span>}
                   {people.size > 1 && <span className="block text-sm text-faded">{s.who}</span>}
                 </td>
-                <td className="py-3 text-right">{formatDuration(s.duration)}</td>
+                <td className="whitespace-nowrap py-3 text-right">{formatDuration(s.duration)}</td>
                 {manyRates && (
-                  <td className="py-3 text-right">{s.rate === null ? '' : money(s.rate)}</td>
+                  <td className="py-3 pl-3 text-right">{s.rate === null ? '' : money(s.rate)}</td>
                 )}
                 {billing && (
-                  <td className="py-3 text-right">
+                  <td className="whitespace-nowrap py-3 pl-3 text-right">
                     {s.amount === null ? 'not billed' : money(s.amount)}
                   </td>
                 )}
@@ -87,7 +92,7 @@ export function Statement({ report }: { report: SharedReport }) {
             ))}
             {sessions.length === 0 && (
               <tr>
-                <td colSpan={columns} className="py-6 text-faded">
+                <td colSpan={columns + 1} className="py-6 text-faded">
                   no time in these dates.
                 </td>
               </tr>
@@ -101,10 +106,15 @@ export function Statement({ report }: { report: SharedReport }) {
               </>
             )}
             <tr className="total font-semibold">
-              <th scope="row" colSpan={2} className="py-3 text-left font-semibold">
+              <th scope="row" className="py-3 text-left font-semibold max-sm:hidden">
                 total
               </th>
-              <td className="py-3 text-right">{formatDuration(report.summary.totalDuration)}</td>
+              <td className="py-3">
+                <span className="sm:hidden">total</span>
+              </td>
+              <td className="whitespace-nowrap py-3 text-right">
+                {formatDuration(report.summary.totalDuration)}
+              </td>
               {manyRates && <td />}
               {billing && <td className="py-3 text-right">{money(billing.total)}</td>}
             </tr>
@@ -132,6 +142,7 @@ export function Statement({ report }: { report: SharedReport }) {
 
 const Sum = ({ label, columns, value }: { label: string; columns: number; value: string }) => (
   <tr>
+    <td className="max-sm:hidden" />
     <th scope="row" colSpan={columns - 1} className="py-1.5 text-right font-normal text-faded">
       {label}
     </th>
