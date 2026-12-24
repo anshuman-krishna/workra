@@ -21,12 +21,11 @@ process.env.STORAGE_DRIVER = 'local';
 process.env.STORAGE_LOCAL_DIR = uploads;
 
 const { connectDatabase, disconnectDatabase } = await import('../src/db/connect.js');
-const { DEMO, seed } = await import('./seed.js');
+const { seed } = await import('./seed.js');
 await connectDatabase();
 await seed();
 await disconnectDatabase();
-console.log(`sign in as ${DEMO.email} with "${DEMO.password}"`);
-console.log(`the database is ${process.env.MONGODB_URI} until this stops`);
+console.log(`the database is at ${process.env.MONGODB_URI} until this stops`);
 
 const child = spawn(command, args, { stdio: 'inherit' });
 // ctrl c reaches the child by itself, a kill only gets as far as this process.

@@ -7,6 +7,9 @@ export default {
   // there are no pictures to resize, so the endpoint that does it stays off.
   images: { unoptimized: true },
   transpilePackages: ['@workra/shared'],
+  // next dev would write an AGENTS.md into the project, for either of these.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     // the content security policy needs a fresh nonce per request, see proxy.ts.
     return [
