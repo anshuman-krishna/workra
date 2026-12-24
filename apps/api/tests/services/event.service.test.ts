@@ -127,6 +127,6 @@ describe('event service', () => {
 
     await expect(
       eventService.deleteEvent(collab.user.id, evt.id),
-    ).rejects.toThrow('cannot delete');
+    ).rejects.toThrow('a collaborator cannot do this');
   });
 });

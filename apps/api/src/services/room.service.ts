@@ -22,7 +22,7 @@ import { inviteCode, sha256 } from '../utils/tokens.js';
 import { assertCan, toId } from './access.js';
 import * as activityLog from './activity-log.service.js';
 import { loadPeople } from './people.js';
-import { closeTimerIn } from './session.service.js';
+import { closeTimersIn } from './session.service.js';
 
 function toPublicRoom(room: IRoom, role: RoomRole, memberCount: number): PublicRoom {
   return {
@@ -109,6 +109,7 @@ export async function updateRoom(
     },
     { runValidators: true },
   );
+  if (archived) await closeTimersIn(roomId);
   tellRoom(roomId, 'room');
   return getRoom(userId, roomId);
 }
@@ -141,14 +142,14 @@ export async function setMemberRole(
   const membership = await memberOrThrow(roomId, memberId);
   membership.role = role;
   await membership.save();
-  if (!can(role, 'time.track')) await closeTimerIn(memberId, roomId);
+  if (!can(role, 'time.track')) await closeTimersIn(roomId, memberId);
   tellRoom(roomId, 'people');
 }
 
 async function endMembership(roomId: string, memberId: string): Promise<void> {
   await Membership.deleteOne({ roomId, userId: memberId });
   closeRoomFor(memberId, roomId);
-  await closeTimerIn(memberId, roomId);
+  await closeTimersIn(roomId, memberId);
   await Task.updateMany(
     { roomId, assignedTo: memberId, status: { $ne: 'done' } },
     { $set: { assignedTo: null } },

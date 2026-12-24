@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { can, type PublicSession } from '@workra/shared';
+import type { PublicSession } from '@workra/shared';
 import { useState } from 'react';
 import { EntryDialog } from '@/components/entry-dialog';
 import { EntryList } from '@/components/entry-list';
@@ -18,7 +18,7 @@ export default function TimePage() {
   const [open, setOpen] = useState<PublicSession | 'new'>();
 
   const editable = (e: PublicSession) =>
-    may('time.track') && e.endTime !== null && (e.user.id === me || can(room.role, 'time.edit_any'));
+    e.endTime !== null && may(e.user.id === me ? 'time.track' : 'time.edit_any');
 
   return (
     <>

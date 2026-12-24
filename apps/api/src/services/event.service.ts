@@ -1,8 +1,7 @@
 import type { CreateEventInput, ListEventsQuery, PublicEvent } from '@workra/shared';
-import { can } from '@workra/shared';
 import { EventModel, type IEvent } from '../models/event.model.js';
 import { tellRoom } from '../realtime/emit.js';
-import { forbidden, notFound } from '../utils/errors.js';
+import { notFound } from '../utils/errors.js';
 import { assertCan, toId } from './access.js';
 import * as activityLog from './activity-log.service.js';
 import { loadPeople } from './people.js';
@@ -72,9 +71,8 @@ export async function listEvents(
 export async function deleteEvent(userId: string, eventId: string): Promise<void> {
   const event = await EventModel.findById(toId(eventId, 'event'));
   if (!event) throw notFound('event not found');
-  const role = await assertCan(userId, event.roomId, 'room.read');
-  const mine = String(event.createdBy) === userId && can(role, 'events.write');
-  if (!mine && !can(role, 'room.manage')) throw forbidden("cannot delete others' events");
+  const mine = String(event.createdBy) === userId;
+  await assertCan(userId, event.roomId, mine ? 'events.write' : 'events.delete_any');
 
   await event.deleteOne();
   void activityLog.record({

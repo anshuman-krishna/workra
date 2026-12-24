@@ -17,6 +17,7 @@ import {
   TextArea,
 } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { useForm } from '@/lib/form';
 import { formatDuration, longDay, monthName, plural, today } from '@/lib/format';
 import { HEAT, heatLevel, monthEnd, monthWeeks, nextMonth, previousMonth } from '@/lib/heat';
@@ -28,6 +29,7 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 export default function RoomCalendarPage() {
   const { room, may } = useRoom();
+  const me = useAuth((s) => s.user?.id);
   const now = today();
   const [month, setMonth] = useState(`${now.slice(0, 7)}-01`);
   const [picked, setPicked] = useState(now);
@@ -121,7 +123,11 @@ export default function RoomCalendarPage() {
               </table>
               <Section title={longDay(picked)}>
                 {eventsOn(picked).map((e) => (
-                  <EventLine key={e.id} event={e} mayDelete={may('events.write')} />
+                  <EventLine
+                    key={e.id}
+                    event={e}
+                    mayDelete={may(e.createdBy.id === me ? 'events.write' : 'events.delete_any')}
+                  />
                 ))}
                 {day ? (
                   <p className="figures py-4">

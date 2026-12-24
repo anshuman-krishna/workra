@@ -26,7 +26,7 @@ export default function RoomLayout({ children }: { children: ReactNode }) {
           <h1>
             <Link href={base}>{room.name}</Link>
           </h1>
-          {room.archived && <p className="mt-2 text-faded">archived. nothing in here can change.</p>}
+          {room.archived && <p className="mt-2 text-faded">archived. you can still read all of it and print reports.</p>}
           <nav
             aria-label="in this room"
             className="mb-10 mt-6 flex gap-x-6 overflow-x-auto border-b border-ink"

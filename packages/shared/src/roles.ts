@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   'time.edit_any': owner,
   'tasks.write': team,
   'events.write': team,
+  'events.delete_any': owner,
   'files.write': everyone,
   'files.delete_any': owner,
   'chat.write': everyone,
@@ -23,6 +24,14 @@ export const PERMISSIONS = {
 
 export type Permission = keyof typeof PERMISSIONS;
 
-export function can(role: RoomRole, permission: Permission): boolean {
-  return PERMISSIONS[permission].includes(role);
+// what an archived room still allows: reading, printing, and its owner looking after it.
+const IN_THE_ARCHIVE: ReadonlySet<Permission> = new Set<Permission>([
+  'room.read',
+  'room.manage',
+  'money.read',
+  'report.share',
+]);
+
+export function can(role: RoomRole, permission: Permission, archived = false): boolean {
+  return PERMISSIONS[permission].includes(role) && (!archived || IN_THE_ARCHIVE.has(permission));
 }

@@ -2,7 +2,6 @@ import { Types } from 'mongoose';
 import {
   MAX_ENTRY_MS,
   addDays,
-  can,
   type CreateEntryInput,
   type DayRange,
   type ListSessionsQuery,
@@ -19,7 +18,7 @@ import { Session, type ISession, type SessionDoc } from '../models/session.model
 import { SessionChange } from '../models/session-change.model.js';
 import { Task } from '../models/task.model.js';
 import { tellRoom, tellUser } from '../realtime/emit.js';
-import { badRequest, conflict, forbidden, isDuplicateKey, notFound } from '../utils/errors.js';
+import { badRequest, conflict, isDuplicateKey, notFound } from '../utils/errors.js';
 import { dayIn, instantsOf } from '../utils/dates.js';
 import { assertCan, toId } from './access.js';
 import * as activityLog from './activity-log.service.js';
@@ -74,11 +73,10 @@ function announce(session: ISession): void {
   tellUser(session.userId, 'timer');
 }
 
-async function openRoom(roomId: string | Types.ObjectId) {
-  const room = await Room.findById(roomId).select('hourlyRate archivedAt').lean();
-  if (!room) throw notFound('room not found');
-  if (room.archivedAt) throw badRequest('this room is archived');
-  return room;
+// what an hour costs right now. it's written onto the entry, so a later rate can't change it.
+async function rateIn(roomId: string): Promise<number | null> {
+  const room = await Room.findById(roomId).select('hourlyRate').lean();
+  return room?.hourlyRate ?? null;
 }
 
 async function taskIn(
@@ -97,7 +95,6 @@ export async function startSession(
   input: Omit<StartSessionInput, 'roomId'>,
 ): Promise<PublicSession> {
   await assertCan(userId, roomId, 'time.track');
-  const room = await openRoom(roomId);
   const linkedTaskId = await taskIn(roomId, input.linkedTaskId);
 
   let session: SessionDoc;
@@ -109,7 +106,7 @@ export async function startSession(
       intent: input.intent,
       linkedTaskId,
       billable: input.billable ?? true,
-      rate: room.hourlyRate ?? null,
+      rate: await rateIn(roomId),
     });
   } catch (err) {
     if (isDuplicateKey(err)) throw conflict('you already have an active session');
@@ -156,10 +153,12 @@ export async function stopSession(
   return present(active);
 }
 
-// used when someone loses the right to track time in a room while their timer is running.
-export async function closeTimerIn(userId: string, roomId: string): Promise<void> {
-  const active = await Session.exists({ userId, roomId, endTime: null });
-  if (active) await stopSession(userId);
+// for when a room is archived, or someone in it loses the right to track time there.
+export async function closeTimersIn(roomId: string, userId?: string): Promise<void> {
+  const running = await Session.find({ roomId, endTime: null, ...(userId && { userId }) })
+    .select('userId')
+    .lean();
+  await Promise.all(running.map((s) => stopSession(String(s.userId))));
 }
 
 export async function getActiveSession(userId: string): Promise<PublicSession | null> {
@@ -232,7 +231,6 @@ export async function createEntry(
   input: CreateEntryInput,
 ): Promise<PublicSession> {
   await assertCan(userId, input.roomId, 'time.track');
-  const room = await openRoom(input.roomId);
   const startTime = new Date(input.startTime);
   const endTime = new Date(input.endTime);
   await checkTimes(userId, startTime, endTime);
@@ -247,7 +245,7 @@ export async function createEntry(
     summary: input.summary || null,
     linkedTaskId: await taskIn(input.roomId, input.linkedTaskId),
     billable: input.billable ?? true,
-    rate: room.hourlyRate ?? null,
+    rate: await rateIn(input.roomId),
     source: 'manual',
   });
   await SessionChange.create({
@@ -271,11 +269,8 @@ export async function createEntry(
 async function editable(userId: string, sessionId: string): Promise<SessionDoc> {
   const session = await Session.findById(toId(sessionId, 'entry'));
   if (!session) throw notFound('entry not found');
-  const role = await assertCan(userId, session.roomId, 'room.read');
   const mine = String(session.userId) === userId;
-  if (!can(role, mine ? 'time.track' : 'time.edit_any')) {
-    throw forbidden('that entry belongs to someone else');
-  }
+  await assertCan(userId, session.roomId, mine ? 'time.track' : 'time.edit_any');
   return session;
 }
 

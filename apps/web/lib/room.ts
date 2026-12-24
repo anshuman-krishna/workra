@@ -10,7 +10,6 @@ export function useRoom() {
   if (!room) throw new Error('useRoom outside a room');
   return {
     room,
-    // an archived room is read only for everyone.
-    may: (permission: Permission) => can(room.role, permission) && !room.archived,
+    may: (permission: Permission) => can(room.role, permission, room.archived),
   };
 }

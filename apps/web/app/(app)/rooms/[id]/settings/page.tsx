@@ -59,7 +59,7 @@ function Settings({ billing }: { billing: RoomBilling }) {
     <div className="grid gap-x-14 gap-y-14 lg:grid-cols-[1fr_20rem]">
       <Section title="name and money">
         <form onSubmit={form.onSubmit} noValidate className="pt-5">
-          <fieldset disabled={room.archived} className="max-w-xl space-y-5">
+          <div className="max-w-xl space-y-5">
             <FormError>{form.errors.form}</FormError>
             <Input label="room name" name="name" defaultValue={room.name} error={form.errors.name} />
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -110,14 +110,14 @@ function Settings({ billing }: { billing: RoomBilling }) {
             <Button type="submit" look="solid" disabled={form.busy}>
               save
             </Button>
-          </fieldset>
+          </div>
         </form>
       </Section>
       <Section title={room.archived ? 'archived' : 'finished here?'}>
         <p className="py-4 text-faded">
           {room.archived
-            ? 'everyone can still read what is in here and you can still print reports.'
-            : 'an archived room stays readable and leaves the lists. you can bring it back.'}
+            ? 'nobody can add to it or change what is in it until you bring it back.'
+            : 'an archived room stays readable but nothing in it can change. clocks still running in it stop. you can bring it back any time.'}
         </p>
         <Button onClick={() => archive.mutate(!room.archived)} disabled={archive.isPending}>
           {room.archived ? 'bring it back' : 'archive the room'}

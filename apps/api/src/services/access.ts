@@ -1,7 +1,8 @@
 import { Types } from 'mongoose';
 import { can, type Permission, type RoomRole } from '@workra/shared';
 import { Membership } from '../models/membership.model.js';
-import { forbidden, notFound } from '../utils/errors.js';
+import { Room } from '../models/room.model.js';
+import { badRequest, forbidden, notFound } from '../utils/errors.js';
 
 // ids arrive in urls. a malformed one is simply something that doesn't exist.
 export function toId(value: string, what: string): Types.ObjectId {
@@ -21,6 +22,10 @@ export async function assertCan(
   if (!membership) throw forbidden('not a member of this room');
   if (!can(membership.role, permission)) {
     throw forbidden(`a ${membership.role} cannot do this`);
+  }
+  if (!can(membership.role, permission, true)) {
+    const archived = await Room.exists({ _id: room, archivedAt: { $ne: null } });
+    if (archived) throw badRequest('this room is archived');
   }
   return membership.role;
 }

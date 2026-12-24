@@ -144,6 +144,45 @@ describe('who can do what in a room', () => {
   );
 });
 
+describe('an archived room', () => {
+  const open = (method: Method, path: string) =>
+    method === 'get' || /members|invites|shares|report/.test(path) || path === '/rooms/{room}';
+
+  it.each(routes)('%s %s', async (method, path, _allowed, payload) => {
+    const { boss, roomId, fill } = await roomWithEverything();
+    await roomService.updateRoom(boss.id, roomId, { archived: true });
+    const res = await request(app)
+      [method](`/api/v1${fill(path)}`)
+      .set('Authorization', boss.bearer)
+      .send(payload ? JSON.parse(fill(JSON.stringify(payload))) : undefined);
+    if (open(method, path)) expect(res.status).toBeLessThan(300);
+    else expect([res.status, res.body.error?.message]).toEqual([400, 'this room is archived']);
+  });
+
+  it('takes no uploads either, until it is brought back', async () => {
+    const { boss, roomId } = await roomWithEverything();
+    const upload = () =>
+      request(app)
+        .post(`/api/v1/rooms/${roomId}/files`)
+        .set('Authorization', boss.bearer)
+        .attach('file', Buffer.from('late'), 'late.txt');
+    await roomService.updateRoom(boss.id, roomId, { archived: true });
+    expect((await upload()).status).toBe(400);
+    await roomService.updateRoom(boss.id, roomId, { archived: false });
+    expect((await upload()).status).toBe(201);
+  });
+
+  it('ends the clocks that were running in it', async () => {
+    const { owner: boss, roomId } = await newRoom();
+    const member = await addMember(boss.id, roomId);
+    await sessionService.startSession(member.id, roomId, { intent: 'still going' });
+    await roomService.updateRoom(boss.id, roomId, { archived: true });
+    expect(await sessionService.getActiveSession(member.id)).toBeNull();
+    const [last] = await sessionService.listRoomSessions(boss.id, roomId, { limit: 1 });
+    expect(last).toMatchObject({ intent: 'still going', endTime: expect.any(String) });
+  });
+});
+
 describe('money', () => {
   it('is only ever shown to the owner', async () => {
     const { boss, roomId } = await roomWithEverything();
@@ -184,12 +223,12 @@ describe('people', () => {
     await expect(roomService.leaveRoom(boss.id, roomId)).rejects.toThrow('owner');
   });
 
-  it('lets a member edit their own time but not a colleague’s', async () => {
+  it('lets a member edit their own time but not that of a colleague', async () => {
     const { owner: boss, roomId } = await newRoom();
     const [a, b] = [await addMember(boss.id, roomId), await addMember(boss.id, roomId)];
     const mine = await sessionService.createEntry(a.id, { roomId, ...entry });
-    await expect(sessionService.updateEntry(b.id, mine.id, { intent: 'x' })).rejects.toThrow('someone else');
-    await expect(sessionService.deleteEntry(b.id, mine.id)).rejects.toThrow('someone else');
+    await expect(sessionService.updateEntry(b.id, mine.id, { intent: 'x' })).rejects.toThrow('cannot');
+    await expect(sessionService.deleteEntry(b.id, mine.id)).rejects.toThrow('cannot');
     await sessionService.updateEntry(a.id, mine.id, { intent: 'fixed' });
   });
 
