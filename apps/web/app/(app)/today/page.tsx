@@ -141,7 +141,7 @@ function Week({ data }: { data: TodayResponse }) {
             <th scope="row" className="py-1.5 text-left font-semibold" colSpan={2}>
               total
             </th>
-            <td className="py-1.5 text-right">{formatDuration(total)}</td>
+            <td className="whitespace-nowrap py-1.5 text-right">{formatDuration(total)}</td>
           </tr>
         </tfoot>
       </table>

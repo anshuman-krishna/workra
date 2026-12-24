@@ -278,7 +278,7 @@ function TaskTime({ task }: { task: PublicTask }) {
             {data.slice(0, NEWEST).map((s) => (
               <tr key={s.id} className="border-b border-rule align-baseline">
                 <td className="w-16 py-2 text-faded">{shortDay(dayOf(s.startTime))}</td>
-                <td className="py-2 pr-3">
+                <td className="py-2 pr-3 [overflow-wrap:anywhere]">
                   {s.intent === task.title ? s.user.displayName : `${s.user.displayName}, ${s.intent}`}
                 </td>
                 <td className="whitespace-nowrap py-2 text-right">
@@ -295,7 +295,7 @@ function TaskTime({ task }: { task: PublicTask }) {
                   <span className="ml-2 font-normal text-faded">with {older} older ones</span>
                 )}
               </th>
-              <td className="py-2 text-right">
+              <td className="whitespace-nowrap py-2 text-right">
                 {formatDuration(data.reduce((ms, s) => ms + (s.duration ?? 0), 0))}
               </td>
             </tr>

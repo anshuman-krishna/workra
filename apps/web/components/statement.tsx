@@ -71,7 +71,7 @@ export function Statement({ report }: { report: SharedReport }) {
                     {timeOf(s.startTime, range.tz)} to {timeOf(s.endTime, range.tz)}
                   </span>
                 </td>
-                <td className="py-3 pr-3">
+                <td className="py-3 pr-3 [overflow-wrap:anywhere]">
                   {/* no room for a column of its own on a phone. */}
                   <span className="block text-sm text-faded sm:hidden">
                     {shortDay(s.day)}, {timeOf(s.startTime, range.tz)} to {timeOf(s.endTime, range.tz)}

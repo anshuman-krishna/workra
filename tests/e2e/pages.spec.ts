@@ -21,6 +21,34 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('a name in one endless word wraps, and the numbers beside it stay whole', async ({ page, crew, room }) => {
+  const word = 'Donaudampfschifffahrtsgesellschaftskapitänswitwenrente';
+  const here = `/rooms/${room.id}`;
+  await crew.owner.api('PATCH', here, { name: word, hourlyRate: 6500 });
+  await crew.owner.api('POST', `${here}/tasks`, { title: word, description: word.repeat(3) });
+  await crew.owner.api('POST', '/sessions', {
+    roomId: room.id,
+    intent: word,
+    startTime: new Date(Date.now() - 95 * 60_000).toISOString(),
+    endTime: new Date(Date.now() - 60_000).toISOString(),
+  });
+  await signIn(page, crew.owner);
+  for (const path of ['/today', '/timesheet', '/calendar', '/rooms', ...TABS.map((tab) => here + tab)]) {
+    await page.goto(path);
+    await readsWell(page);
+  }
+
+  await page.goto('/rooms');
+  const rate = page.getByRole('row', { name: word }).getByRole('cell').last();
+  await expect(rate).toContainText('65.00');
+  const lines = await rate.evaluate((cell) => {
+    const text = document.createRange();
+    text.selectNodeContents(cell);
+    return new Set(Array.from(text.getClientRects(), (rect) => rect.top)).size;
+  });
+  expect(lines).toBe(1);
+});
+
 test.describe('the seeded workspace', () => {
   test.skip(Boolean(process.env.E2E_URL), 'not in an installation of your own');
 

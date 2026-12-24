@@ -90,7 +90,7 @@ const RoomTable = ({ rooms }: { rooms: PublicRoom[] }) => {
             <td className="py-4 pl-4 text-faded max-sm:hidden">{room.role}</td>
             <td className="py-4 pl-4 text-right">{room.memberCount}</td>
             {owned && (
-              <td className="py-4 pl-4 text-right">
+              <td className="whitespace-nowrap py-4 pl-4 text-right">
                 {room.billing && room.billing.hourlyRate !== null && (
                   <>
                     {formatMoney(room.billing.hourlyRate, room.billing.currency)}

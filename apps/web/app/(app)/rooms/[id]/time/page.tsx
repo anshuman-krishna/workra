@@ -86,8 +86,8 @@ function AllTime({ roomId }: { roomId: string }) {
                 <th scope="row" className="py-2.5 text-left font-normal">
                   {h.user.displayName}
                 </th>
-                <td className="py-2.5 text-right text-faded">{plural(h.sessionCount, 'session')}</td>
-                <td className="py-2.5 text-right">{formatDuration(h.totalDuration)}</td>
+                <td className="whitespace-nowrap py-2.5 pl-3 text-right text-faded">{plural(h.sessionCount, 'session')}</td>
+                <td className="whitespace-nowrap py-2.5 pl-3 text-right">{formatDuration(h.totalDuration)}</td>
               </tr>
             ))}
         </tbody>
@@ -96,8 +96,8 @@ function AllTime({ roomId }: { roomId: string }) {
             <th scope="row" className="py-2.5 text-left font-semibold">
               total
             </th>
-            <td className="py-2.5 text-right font-normal text-faded">{plural(sessions, 'session')}</td>
-            <td className="py-2.5 text-right">{formatDuration(total)}</td>
+            <td className="whitespace-nowrap py-2.5 pl-3 text-right font-normal text-faded">{plural(sessions, 'session')}</td>
+            <td className="whitespace-nowrap py-2.5 pl-3 text-right">{formatDuration(total)}</td>
           </tr>
         </tfoot>
       </table>

@@ -174,7 +174,7 @@ function Lines({
                 {name}
               </Link>
             </th>
-            <td className="py-2.5 text-right">{formatDuration(ms)}</td>
+            <td className="whitespace-nowrap py-2.5 pl-3 text-right">{formatDuration(ms)}</td>
           </tr>
         ))}
       </tbody>
@@ -183,7 +183,7 @@ function Lines({
           <th scope="row" className="py-2.5 text-left font-semibold">
             total <span className="ml-2 font-normal text-faded">{note}</span>
           </th>
-          <td className="py-2.5 text-right">{formatDuration(total)}</td>
+          <td className="whitespace-nowrap py-2.5 pl-3 text-right">{formatDuration(total)}</td>
         </tr>
       </tfoot>
     </table>

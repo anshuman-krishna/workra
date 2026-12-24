@@ -93,7 +93,7 @@ export default function RoomCalendarPage() {
                         const here = eventsOn(date);
                         const outside = date < month || date > end;
                         return (
-                          <td key={date} className="h-20 border border-rule p-0 align-top sm:h-24">
+                          <td key={date} className="h-20 border border-rule p-0 align-top [overflow-wrap:anywhere] sm:h-24">
                             <button
                               type="button"
                               onClick={() => setPicked(date)}

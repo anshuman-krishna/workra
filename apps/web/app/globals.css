@@ -42,6 +42,14 @@
 
   body {
     @apply bg-paper font-sans text-base text-ink antialiased;
+    /* people type names and links longer than a phone is wide. */
+    overflow-wrap: anywhere;
+  }
+
+  /* in a table it's the words that give way, not the numbers beside them. */
+  td,
+  th[scope='col'] {
+    overflow-wrap: normal;
   }
 
   h1,
