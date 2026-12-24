@@ -1,147 +1,220 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
+import multer from 'multer';
 import {
   createEventSchema,
+  createInviteSchema,
   createMessageSchema,
   createRoomSchema,
+  createShareSchema,
   createTaskSchema,
+  dayRange,
   joinRoomSchema,
-  aiSummaryRequestSchema,
   listActivityQuerySchema,
   listEventsQuerySchema,
   listMessagesQuerySchema,
   listSessionsQuerySchema,
   listTasksQuerySchema,
+  memberRoleSchema,
+  reportPdfSchema,
   reportQuerySchema,
+  updateRoomSchema,
 } from '@workra/shared';
-import * as roomController from '../controllers/room.controller.js';
-import * as sessionController from '../controllers/session.controller.js';
-import * as taskController from '../controllers/task.controller.js';
-import * as fileController from '../controllers/file.controller.js';
-import * as activityController from '../controllers/activity.controller.js';
-import * as messageController from '../controllers/message.controller.js';
-import * as eventController from '../controllers/event.controller.js';
-import * as calendarController from '../controllers/calendar.controller.js';
-import * as reportController from '../controllers/report.controller.js';
-import { requireAuth, requireRoomRole } from '../middlewares/auth.middleware.js';
-import { validateBody, validateQuery } from '../middlewares/validate.middleware.js';
-import { writeLimiter, aiLimiter, aiDailyLimiter, uploadLimiter } from '../middlewares/rate-limit.middleware.js';
-import { uploadMiddleware } from './file.routes.js';
-
-const router = Router();
-
-router.use(requireAuth);
-
-router.get('/', roomController.listRooms);
-router.post('/', writeLimiter, validateBody(createRoomSchema), roomController.createRoom);
-router.post('/join', writeLimiter, validateBody(joinRoomSchema), roomController.joinRoom);
-
-router.get('/:id', roomController.getRoom);
-router.get('/:id/invite', requireRoomRole(['owner']), roomController.getRoomInvite);
-router.get(
-  '/:id/members',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  roomController.listRoomMembers,
-);
-
-router.get(
-  '/:id/sessions',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateQuery(listSessionsQuerySchema),
-  sessionController.listRoomSessions,
-);
-
-router.get(
-  '/:id/session-stats',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  sessionController.getRoomSessionStats,
-);
-
-router.get(
-  '/:id/tasks',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateQuery(listTasksQuerySchema),
-  taskController.list,
-);
-
-router.post(
-  '/:id/tasks',
-  writeLimiter,
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateBody(createTaskSchema),
-  taskController.create,
-);
-
-router.get(
-  '/:id/files',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  fileController.list,
-);
-
-router.post(
-  '/:id/files',
+import { env } from '../config/env.js';
+import { requireAuth } from '../middlewares/auth.js';
+import {
+  draftLimiter,
+  exportLimiter,
+  inviteLimiter,
   uploadLimiter,
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  uploadMiddleware,
-  fileController.upload,
-);
-
-router.get(
-  '/:id/activity',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateQuery(listActivityQuerySchema),
-  activityController.listRoomActivity,
-);
-
-router.get(
-  '/:id/messages',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateQuery(listMessagesQuerySchema),
-  messageController.list,
-);
-
-router.post(
-  '/:id/messages',
   writeLimiter,
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateBody(createMessageSchema),
-  messageController.send,
-);
+} from '../middlewares/limits.js';
+import { renderReportPdf } from '../reports/pdf.js';
+import { listRoomActivity } from '../services/activity-log.service.js';
+import { getRoomCalendar } from '../services/calendar.service.js';
+import { draftReportNote } from '../services/draft.service.js';
+import * as events from '../services/event.service.js';
+import { reportCsv } from '../services/export.service.js';
+import * as files from '../services/file.service.js';
+import * as messages from '../services/message.service.js';
+import { generateRoomReport, toSharedReport } from '../services/report.service.js';
+import * as rooms from '../services/room.service.js';
+import { listRoomSessions } from '../services/session.service.js';
+import * as shares from '../services/share.service.js';
+import * as tasks from '../services/task.service.js';
+import { badRequest } from '../utils/errors.js';
+import { reportFilename, sendCsv, sendPdf } from '../utils/http.js';
 
-router.get(
-  '/:id/events',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateQuery(listEventsQuerySchema),
-  eventController.list,
-);
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: env.STORAGE_MAX_UPLOAD_BYTES, files: 1, fields: 0, parts: 1 },
+  // browsers send the name as utf-8, multipart parsers assume latin-1.
+  defParamCharset: 'utf8',
+});
 
-router.post(
-  '/:id/events',
-  writeLimiter,
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateBody(createEventSchema),
-  eventController.create,
-);
+// runs before the body is read. without it anyone signed in could make the server hold
+// 25 mb for a room they aren't in.
+const mayUpload: RequestHandler<{ id: string }> = async (req, _res, next) => {
+  await files.assertCanUpload(req.userId, req.params.id);
+  next();
+};
 
-router.get(
-  '/:id/calendar',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  calendarController.getRoomCalendar,
-);
+export const roomRoutes = Router();
 
-router.get(
-  '/:id/report',
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateQuery(reportQuerySchema),
-  reportController.getRoomReport,
-);
+roomRoutes.use(requireAuth);
 
-router.post(
-  '/:id/report/ai-summary',
-  aiLimiter,
-  aiDailyLimiter,
-  requireRoomRole(['owner', 'collaborator', 'client']),
-  validateBody(aiSummaryRequestSchema),
-  reportController.getRoomReportAiSummary,
-);
+roomRoutes.get('/', async (req, res) => {
+  res.json({ rooms: await rooms.listUserRooms(req.userId) });
+});
 
-export default router;
+roomRoutes.post('/', writeLimiter, async (req, res) => {
+  const { name } = createRoomSchema.parse(req.body);
+  res.status(201).json({ room: await rooms.createRoom(req.userId, name) });
+});
+
+roomRoutes.post('/join/preview', inviteLimiter, async (req, res) => {
+  const { code } = joinRoomSchema.parse(req.body);
+  res.json({ invite: await rooms.previewInvite(code) });
+});
+
+roomRoutes.post('/join', inviteLimiter, async (req, res) => {
+  const { code } = joinRoomSchema.parse(req.body);
+  res.json({ room: await rooms.joinRoom(req.userId, code) });
+});
+
+roomRoutes.get('/:id', async (req, res) => {
+  res.json({ room: await rooms.getRoom(req.userId, req.params.id) });
+});
+
+roomRoutes.patch('/:id', writeLimiter, async (req, res) => {
+  const input = updateRoomSchema.parse(req.body);
+  res.json({ room: await rooms.updateRoom(req.userId, req.params.id, input) });
+});
+
+roomRoutes.get('/:id/members', async (req, res) => {
+  res.json({ members: await rooms.listRoomMembers(req.userId, req.params.id) });
+});
+
+roomRoutes.patch('/:id/members/:memberId', writeLimiter, async (req, res) => {
+  const { role } = memberRoleSchema.parse(req.body);
+  await rooms.setMemberRole(req.userId, req.params.id, req.params.memberId, role);
+  res.status(204).end();
+});
+
+roomRoutes.delete('/:id/members/:memberId', writeLimiter, async (req, res) => {
+  await rooms.removeMember(req.userId, req.params.id, req.params.memberId);
+  res.status(204).end();
+});
+
+roomRoutes.post('/:id/leave', writeLimiter, async (req, res) => {
+  await rooms.leaveRoom(req.userId, req.params.id);
+  res.status(204).end();
+});
+
+roomRoutes.get('/:id/invites', async (req, res) => {
+  res.json({ invites: await rooms.listInvites(req.userId, req.params.id) });
+});
+
+roomRoutes.post('/:id/invites', writeLimiter, async (req, res) => {
+  const input = createInviteSchema.parse(req.body ?? {});
+  res.status(201).json({ invite: await rooms.createInvite(req.userId, req.params.id, input) });
+});
+
+roomRoutes.delete('/:id/invites/:inviteId', writeLimiter, async (req, res) => {
+  await rooms.revokeInvite(req.userId, req.params.id, req.params.inviteId);
+  res.status(204).end();
+});
+
+roomRoutes.get('/:id/sessions', async (req, res) => {
+  const query = listSessionsQuerySchema.parse(req.query);
+  res.json({ sessions: await listRoomSessions(req.userId, req.params.id, query) });
+});
+
+roomRoutes.get('/:id/tasks', async (req, res) => {
+  const query = listTasksQuerySchema.parse(req.query);
+  res.json({ tasks: await tasks.listTasks(req.userId, req.params.id, query) });
+});
+
+roomRoutes.post('/:id/tasks', writeLimiter, async (req, res) => {
+  const input = createTaskSchema.parse(req.body);
+  res.status(201).json({ task: await tasks.createTask(req.userId, req.params.id, input) });
+});
+
+roomRoutes.get('/:id/files', async (req, res) => {
+  res.json({ files: await files.listFiles(req.userId, req.params.id) });
+});
+
+roomRoutes.post('/:id/files', uploadLimiter, mayUpload, upload.single('file'), async (req, res) => {
+  if (!req.file) throw badRequest('no file uploaded');
+  const { originalname: name, buffer } = req.file;
+  const file = await files.uploadFile(req.userId, req.params.id, { name, buffer });
+  res.status(201).json({ file });
+});
+
+roomRoutes.get('/:id/activity', async (req, res) => {
+  const query = listActivityQuerySchema.parse(req.query);
+  res.json({ activity: await listRoomActivity(req.userId, req.params.id, query) });
+});
+
+roomRoutes.get('/:id/messages', async (req, res) => {
+  const query = listMessagesQuerySchema.parse(req.query);
+  res.json({ messages: await messages.listMessages(req.userId, req.params.id, query) });
+});
+
+roomRoutes.post('/:id/messages', writeLimiter, async (req, res) => {
+  const input = createMessageSchema.parse(req.body);
+  res.status(201).json({ message: await messages.sendMessage(req.userId, req.params.id, input) });
+});
+
+roomRoutes.get('/:id/events', async (req, res) => {
+  const query = listEventsQuerySchema.parse(req.query);
+  res.json({ events: await events.listEvents(req.userId, req.params.id, query) });
+});
+
+roomRoutes.post('/:id/events', writeLimiter, async (req, res) => {
+  const input = createEventSchema.parse(req.body);
+  res.status(201).json({ event: await events.createEvent(req.userId, req.params.id, input) });
+});
+
+roomRoutes.get('/:id/calendar', async (req, res) => {
+  res.json(await getRoomCalendar(req.userId, req.params.id, dayRange(62).parse(req.query)));
+});
+
+roomRoutes.get('/:id/report', async (req, res) => {
+  const query = reportQuerySchema.parse(req.query);
+  res.json({ report: await generateRoomReport(req.userId, req.params.id, query) });
+});
+
+roomRoutes.get('/:id/report.csv', exportLimiter, async (req, res) => {
+  const query = reportQuerySchema.parse(req.query);
+  const report = await generateRoomReport(req.userId, req.params.id, query);
+  sendCsv(res, reportFilename(report.room.name, report.range), reportCsv(report));
+});
+
+roomRoutes.post('/:id/report/pdf', exportLimiter, async (req, res) => {
+  const { note, ...query } = reportPdfSchema.parse(req.body);
+  const report = await generateRoomReport(req.userId, req.params.id, query);
+  sendPdf(
+    res,
+    reportFilename(report.room.name, report.range),
+    renderReportPdf(toSharedReport(report, { note, includeAmounts: true })),
+  );
+});
+
+roomRoutes.post('/:id/report/draft', draftLimiter, async (req, res) => {
+  const query = reportQuerySchema.parse(req.body);
+  res.json({ text: await draftReportNote(req.userId, req.params.id, query) });
+});
+
+roomRoutes.get('/:id/shares', async (req, res) => {
+  res.json({ shares: await shares.listShares(req.userId, req.params.id) });
+});
+
+roomRoutes.post('/:id/shares', writeLimiter, async (req, res) => {
+  const input = createShareSchema.parse(req.body);
+  res.status(201).json({ share: await shares.createShare(req.userId, req.params.id, input) });
+});
+
+roomRoutes.delete('/:id/shares/:shareId', writeLimiter, async (req, res) => {
+  await shares.revokeShare(req.userId, req.params.id, req.params.shareId);
+  res.status(204).end();
+});

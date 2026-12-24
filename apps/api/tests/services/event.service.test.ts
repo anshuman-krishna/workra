@@ -1,20 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { setupTestDb, teardownTestDb, clearCollections } from '../setup.js';
+import { describe, it, expect } from 'vitest';
+import { useDatabase } from '../setup.js';
 import * as authService from '../../src/services/auth.service.js';
 import * as roomService from '../../src/services/room.service.js';
 import * as eventService from '../../src/services/event.service.js';
 
-beforeAll(async () => {
-  await setupTestDb();
-});
-
-afterAll(async () => {
-  await teardownTestDb();
-});
-
-beforeEach(async () => {
-  await clearCollections();
-});
+useDatabase();
 
 async function newUserAndRoom() {
   const auth = await authService.signup({
@@ -98,7 +88,10 @@ describe('event service', () => {
       email: 'collab@example.com',
       password: 'password123456',
     });
-    const invite = await roomService.getRoomInvite(roomId);
+    const invite = await roomService.createInvite(ownerId, roomId, {
+      role: 'collaborator',
+      expiresInDays: 7,
+    });
     await roomService.joinRoom(collab.user.id, invite.code);
 
     const evt = await eventService.createEvent(collab.user.id, roomId, {
@@ -120,7 +113,10 @@ describe('event service', () => {
       email: 'collab@example.com',
       password: 'password123456',
     });
-    const invite = await roomService.getRoomInvite(roomId);
+    const invite = await roomService.createInvite(ownerId, roomId, {
+      role: 'collaborator',
+      expiresInDays: 7,
+    });
     await roomService.joinRoom(collab.user.id, invite.code);
 
     const evt = await eventService.createEvent(ownerId, roomId, {

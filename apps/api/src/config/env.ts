@@ -1,57 +1,56 @@
-import 'dotenv/config';
+import { existsSync } from 'node:fs';
 import { z } from 'zod';
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(4000),
-  MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
-  ACCESS_TOKEN_SECRET: z.string().min(32, 'ACCESS_TOKEN_SECRET must be at least 32 chars'),
-  REFRESH_TOKEN_SECRET: z.string().min(32, 'REFRESH_TOKEN_SECRET must be at least 32 chars'),
-  ACCESS_TOKEN_TTL: z.string().default('15m'),
-  REFRESH_TOKEN_TTL: z.string().default('7d'),
-  WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
-  COOKIE_DOMAIN: z.string().optional(),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-  // storage: s3-compatible (aws s3, cloudflare r2, minio).
-  // STORAGE_DRIVER=local stores blobs on disk under STORAGE_LOCAL_DIR; useful for dev without cloud creds.
-  STORAGE_DRIVER: z.enum(['s3', 'local']).default('local'),
-  STORAGE_BUCKET: z.string().optional(),
-  STORAGE_REGION: z.string().default('auto'),
-  STORAGE_ENDPOINT: z.string().url().optional(),
-  STORAGE_ACCESS_KEY: z.string().optional(),
-  STORAGE_SECRET_KEY: z.string().optional(),
-  STORAGE_PUBLIC_URL: z.string().url().optional(),
-  STORAGE_LOCAL_DIR: z.string().default('./uploads'),
-  STORAGE_SIGNED_URL_TTL: z.coerce.number().int().positive().default(900),
-  STORAGE_MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(25 * 1024 * 1024),
-  // ai layer: optional. if ANTHROPIC_API_KEY is unset the ai service falls back
-  // to the deterministic narrative / suggestion builders so nothing 500s.
-  ANTHROPIC_API_KEY: z.string().optional(),
-  AI_MODEL: z.string().default('claude-haiku-4-5'),
-  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
-  AI_MAX_TOKENS: z.coerce.number().int().positive().default(400),
-  // error tracking: optional. set to enable sentry or compatible service.
-  SENTRY_DSN: z.string().url().optional(),
-}).superRefine((data, ctx) => {
-  if (data.STORAGE_DRIVER === 's3') {
-    const required = ['STORAGE_BUCKET', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY'] as const;
-    for (const key of required) {
-      if (!data[key]) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [key],
-          message: `${key} is required when STORAGE_DRIVER=s3`,
-        });
+if (process.env.NODE_ENV !== 'test' && existsSync('.env')) process.loadEnvFile('.env');
+
+// an empty line in .env means "not set", not "set to the empty string".
+const raw = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ''));
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(4000),
+    MONGODB_URI: z.string(),
+    ACCESS_TOKEN_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
+    SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+    WEB_ORIGIN: z.url().default('http://localhost:3000'),
+    COOKIE_DOMAIN: z.string().optional(),
+    // how many reverse proxies sit in front. with 0, X-Forwarded-For is ignored, so nobody
+    // can invent an address to get around the per-ip limits.
+    TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+
+    STORAGE_DRIVER: z.enum(['s3', 'local']).default('local'),
+    STORAGE_LOCAL_DIR: z.string().default('./uploads'),
+    STORAGE_BUCKET: z.string().optional(),
+    STORAGE_REGION: z.string().default('auto'),
+    STORAGE_ENDPOINT: z.url().optional(),
+    STORAGE_ACCESS_KEY: z.string().optional(),
+    STORAGE_SECRET_KEY: z.string().optional(),
+    STORAGE_SIGNED_URL_TTL: z.coerce.number().int().min(10).max(3600).default(120),
+    STORAGE_MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(25 * 1024 * 1024),
+    STORAGE_ROOM_QUOTA_BYTES: z.coerce.number().int().positive().default(1024 ** 3),
+
+    ANTHROPIC_API_KEY: z.string().optional(),
+    AI_MODEL: z.string().default('claude-haiku-4-5'),
+    AI_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+    AI_DAILY_LIMIT_PER_USER: z.coerce.number().int().min(0).default(40),
+    AI_DAILY_LIMIT_TOTAL: z.coerce.number().int().min(0).default(400),
+  })
+  .superRefine((v, ctx) => {
+    if (v.STORAGE_DRIVER !== 's3') return;
+    for (const key of ['STORAGE_BUCKET', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY'] as const) {
+      if (!v[key]) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'required when STORAGE_DRIVER=s3' });
       }
     }
-  }
-});
+  });
 
-const parsed = envSchema.safeParse(process.env);
+const parsed = envSchema.safeParse(raw);
 
 if (!parsed.success) {
-  console.error('invalid environment configuration:');
-  console.error(parsed.error.flatten().fieldErrors);
+  console.error(`invalid environment:\n${z.prettifyError(parsed.error)}`);
   process.exit(1);
 }
 

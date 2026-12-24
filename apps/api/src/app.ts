@@ -1,65 +1,85 @@
-import express, { type Express } from 'express';
-import helmet from 'helmet';
-import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import pinoHttp from 'pino-http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-
-// pino-http ships a default export that is a function, but typescript sees the
-// namespace wrapper. this alias extracts the callable.
-const httpLogger = pinoHttp as unknown as typeof pinoHttp.default;
-import mongoSanitize from 'express-mongo-sanitize';
-
+import cors from 'cors';
+import express, { Router, type Express } from 'express';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
-import routes from './routes/index.js';
-import { logger } from './utils/logger.js';
-import { globalLimiter } from './middlewares/rate-limit.middleware.js';
-import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js';
-import { increment } from './utils/metrics.js';
+import { errorHandler, notFoundHandler } from './middlewares/errors.js';
+import { globalLimiter } from './middlewares/limits.js';
+import { adminRoutes } from './routes/admin.routes.js';
+import { authRoutes } from './routes/auth.routes.js';
+import { itemRoutes } from './routes/item.routes.js';
+import { meRoutes } from './routes/me.routes.js';
+import { publicRoutes } from './routes/public.routes.js';
+import { roomRoutes } from './routes/room.routes.js';
+import { sessionRoutes } from './routes/session.routes.js';
+import { counters } from './utils/counters.js';
+import { loggablePath, logger } from './utils/logger.js';
 
 export function createApp(): Express {
   const app = express();
-
-  app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', env.TRUST_PROXY);
 
   app.use(
-    httpLogger({
+    pinoHttp({
       logger,
-      customLogLevel: (_req: IncomingMessage, res: ServerResponse, err: Error | undefined) => {
+      customLogLevel: (_req, res, err) => {
         if (err || res.statusCode >= 500) return 'error';
-        if (res.statusCode >= 400) return 'warn';
-        return 'debug';
+        return res.statusCode >= 400 ? 'warn' : 'debug';
       },
       serializers: {
-        req: (req: IncomingMessage) => ({ method: req.method, url: req.url }),
-        res: (res: ServerResponse) => ({ statusCode: res.statusCode }),
+        req: (req: { method: string; url: string }) => ({
+          method: req.method,
+          path: loggablePath(req.url),
+        }),
+        res: (res: { statusCode: number }) => ({ status: res.statusCode }),
       },
     }),
   );
+  app.use((_req, _res, next) => {
+    counters.requests += 1;
+    next();
+  });
 
-  app.use(helmet());
+  // this only ever serves json and downloads, so nothing it returns may load or frame anything.
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+      },
+      // the web app can live on another origin and downloads files from here.
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      referrerPolicy: { policy: 'no-referrer' },
+    }),
+  );
   app.use(
     cors({
       origin: env.WEB_ORIGIN,
       credentials: true,
+      exposedHeaders: ['Content-Disposition'],
+      maxAge: 600,
     }),
   );
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: false }));
-  app.use(cookieParser());
-  app.use(mongoSanitize());
   app.use(globalLimiter);
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
 
-  app.use((_req, _res, next) => {
-    increment('requests_total');
+  const api = Router();
+  api.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
     next();
   });
+  api.use(publicRoutes);
+  api.use('/auth', authRoutes);
+  api.use('/users/me', meRoutes);
+  api.use('/rooms', roomRoutes);
+  api.use('/sessions', sessionRoutes);
+  api.use('/admin', adminRoutes);
+  api.use(itemRoutes);
 
-  app.use('/api/v1', routes);
-
+  app.use('/api/v1', api);
   app.use(notFoundHandler);
   app.use(errorHandler);
-
   return app;
 }

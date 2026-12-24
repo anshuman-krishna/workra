@@ -1,14 +1,22 @@
 import { Router } from 'express';
-import * as adminController from '../controllers/admin.controller.js';
-import { requireAuth, requireRole } from '../middlewares/auth.middleware.js';
+import { z } from 'zod';
+import { requireAdmin, requireAuth } from '../middlewares/auth.js';
+import * as admin from '../services/admin.service.js';
 
-const router = Router();
+const pageQuery = z.object({ page: z.coerce.number().int().min(1).max(100_000).default(1) });
 
-router.use(requireAuth);
-router.use(requireRole(['admin']));
+export const adminRoutes = Router();
 
-router.get('/stats', adminController.getStats);
-router.get('/users', adminController.listUsers);
-router.get('/rooms', adminController.listRooms);
+adminRoutes.use(requireAuth, requireAdmin);
 
-export default router;
+adminRoutes.get('/stats', async (_req, res) => {
+  res.json({ stats: await admin.getStats() });
+});
+
+adminRoutes.get('/users', async (req, res) => {
+  res.json(await admin.listUsers(pageQuery.parse(req.query).page));
+});
+
+adminRoutes.get('/rooms', async (req, res) => {
+  res.json(await admin.listRooms(pageQuery.parse(req.query).page));
+});

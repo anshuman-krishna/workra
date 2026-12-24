@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { setupTestDb, teardownTestDb, clearCollections } from '../setup.js';
+import { describe, it, expect } from 'vitest';
+import { useDatabase } from '../setup.js';
 import * as authService from '../../src/services/auth.service.js';
 import * as roomService from '../../src/services/room.service.js';
 import * as taskService from '../../src/services/task.service.js';
@@ -7,17 +7,7 @@ import * as sessionService from '../../src/services/session.service.js';
 import * as messageService from '../../src/services/message.service.js';
 import * as activityLog from '../../src/services/activity-log.service.js';
 
-beforeAll(async () => {
-  await setupTestDb();
-});
-
-afterAll(async () => {
-  await teardownTestDb();
-});
-
-beforeEach(async () => {
-  await clearCollections();
-});
+useDatabase();
 
 async function newUserAndRoom() {
   const auth = await authService.signup({

@@ -1,22 +1,12 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { setupTestDb, teardownTestDb, clearCollections } from '../setup.js';
+import { useDatabase } from '../setup.js';
 import { createApp } from '../../src/app.js';
 
 const app = createApp();
 
-beforeAll(async () => {
-  await setupTestDb();
-});
-
-afterAll(async () => {
-  await teardownTestDb();
-});
-
-beforeEach(async () => {
-  await clearCollections();
-});
+useDatabase();
 
 async function signup(email: string) {
   const res = await request(app)

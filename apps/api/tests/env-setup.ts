@@ -1,16 +1,14 @@
-// vitest setup file — runs before any test import so env validation passes.
-import os from 'node:os';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import fs from 'node:fs';
 
 process.env.NODE_ENV = 'test';
-process.env.MONGODB_URI = 'mongodb://localhost:27017/test-placeholder';
-process.env.ACCESS_TOKEN_SECRET = 'test-access-token-secret-that-is-at-least-32-chars';
-process.env.REFRESH_TOKEN_SECRET = 'test-refresh-token-secret-that-is-at-least-32-chars';
+// nothing listens on port 1. each test file starts its own server and connects to that.
+process.env.MONGODB_URI = 'mongodb://127.0.0.1:1/unused';
+process.env.ACCESS_TOKEN_SECRET = 'only-used-by-the-tests-and-long-enough';
 process.env.WEB_ORIGIN = 'http://localhost:3000';
 process.env.LOG_LEVEL = 'fatal';
-
-// local storage points at a scratch dir so tests can't stomp on dev uploads
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'workra-test-'));
 process.env.STORAGE_DRIVER = 'local';
-process.env.STORAGE_LOCAL_DIR = scratch;
+process.env.STORAGE_LOCAL_DIR = mkdtempSync(path.join(tmpdir(), 'workra-test-'));
+process.env.STORAGE_MAX_UPLOAD_BYTES = String(1024 * 1024);
+delete process.env.ANTHROPIC_API_KEY;

@@ -1,255 +1,194 @@
-import mongoose from 'mongoose';
-import { Session } from '../models/session.model.js';
-import { Task } from '../models/task.model.js';
-import { EventModel } from '../models/event.model.js';
-import { Membership } from '../models/membership.model.js';
-import { Room } from '../models/room.model.js';
-import { forbidden, notFound } from '../utils/errors.js';
-import { listEvents } from './event.service.js';
+import { Types } from 'mongoose';
 import type {
   CalendarDay,
   DashboardCalendarDay,
-  DashboardCalendarResponse,
-  PublicEvent,
+  DayRange,
   RoomCalendarResponse,
+  TodayResponse,
 } from '@workra/shared';
+import { addDays, weekStart } from '@workra/shared';
+import { EventModel } from '../models/event.model.js';
+import { Membership } from '../models/membership.model.js';
+import { Room } from '../models/room.model.js';
+import { Session } from '../models/session.model.js';
+import { Task } from '../models/task.model.js';
+import { dayIn, formatDuration, instantsOf } from '../utils/dates.js';
+import { assertCan } from './access.js';
+import { listEvents } from './event.service.js';
+import { getTimesheet, weekOf } from './session.service.js';
 
-interface Range {
-  from?: string;
-  to?: string;
-}
-
-interface AggRow {
-  _id: string;
-  count: number;
-  totalDuration?: number;
-}
-
-// parses the inclusive range the frontend passes. the frontend always sends full
-// month bounds, but we tolerate partial / missing inputs and fall back to "all time".
-function parseRange(range: Range): { from?: Date; to?: Date } {
-  const out: { from?: Date; to?: Date } = {};
-  if (range.from) {
-    out.from = /^\d{4}-\d{2}-\d{2}$/.test(range.from)
-      ? new Date(`${range.from}T00:00:00.000Z`)
-      : new Date(range.from);
-  }
-  if (range.to) {
-    out.to = /^\d{4}-\d{2}-\d{2}$/.test(range.to)
-      ? new Date(`${range.to}T23:59:59.999Z`)
-      : new Date(range.to);
-  }
-  return out;
-}
-
-function emptyDay(date: string): CalendarDay {
-  return {
-    date,
-    totalDuration: 0,
-    sessionCount: 0,
-    completedTaskCount: 0,
-    eventCount: 0,
-  };
-}
-
-// merges rows from three independent aggregations (sessions, completed tasks, events)
-// into one row per date. sort order is ascending by date.
-function mergeDays(
-  sessionRows: Array<{ _id: string; totalDuration: number; sessionCount: number }>,
-  taskRows: AggRow[],
-  eventRows: AggRow[],
-): CalendarDay[] {
-  const map = new Map<string, CalendarDay>();
-
-  for (const r of sessionRows) {
-    const day = map.get(r._id) ?? emptyDay(r._id);
-    day.totalDuration = r.totalDuration;
-    day.sessionCount = r.sessionCount;
-    map.set(r._id, day);
-  }
-  for (const r of taskRows) {
-    const day = map.get(r._id) ?? emptyDay(r._id);
-    day.completedTaskCount = r.count;
-    map.set(r._id, day);
-  }
-  for (const r of eventRows) {
-    const day = map.get(r._id) ?? emptyDay(r._id);
-    day.eventCount = r.count;
-    map.set(r._id, day);
-  }
-
-  return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
-}
+const byDay = (field: string, tz: string) => ({
+  $dateToString: { format: '%Y-%m-%d', date: field, timezone: tz },
+});
 
 export async function getRoomCalendar(
   userId: string,
   roomId: string,
-  range: Range,
+  range: DayRange,
 ): Promise<RoomCalendarResponse> {
-  if (!mongoose.isValidObjectId(roomId)) throw notFound('room not found');
-  const membership = await Membership.findOne({ userId, roomId });
-  if (!membership) throw forbidden('not a member of this room');
-
-  const { from, to } = parseRange(range);
-  const roomObjectId = new mongoose.Types.ObjectId(roomId);
-
-  // sessions: sum duration + count, grouped by start date (utc day)
-  const sessionMatch: Record<string, unknown> = {
-    roomId: roomObjectId,
-    endTime: { $ne: null },
-    duration: { $ne: null },
-  };
-  if (from || to) {
-    const startRange: Record<string, Date> = {};
-    if (from) startRange.$gte = from;
-    if (to) startRange.$lte = to;
-    sessionMatch.startTime = startRange;
-  }
-
-  const sessionRows = await Session.aggregate<{
-    _id: string;
-    totalDuration: number;
-    sessionCount: number;
-  }>([
-    { $match: sessionMatch },
-    {
-      $group: {
-        _id: { $dateToString: { format: '%Y-%m-%d', date: '$startTime' } },
-        totalDuration: { $sum: '$duration' },
-        sessionCount: { $sum: 1 },
-      },
-    },
-  ]);
-
-  // completed tasks: grouped by completion date
-  const taskMatch: Record<string, unknown> = {
-    roomId: roomObjectId,
-    status: 'done',
-    completedAt: { $ne: null },
-  };
-  if (from || to) {
-    const cRange: Record<string, Date> = {};
-    if (from) cRange.$gte = from;
-    if (to) cRange.$lte = to;
-    (taskMatch.completedAt as Record<string, unknown>) = {
-      ...(taskMatch.completedAt as Record<string, unknown>),
-      ...cRange,
-    };
-  }
-
-  const taskRows = await Task.aggregate<AggRow>([
-    { $match: taskMatch },
-    {
-      $group: {
-        _id: { $dateToString: { format: '%Y-%m-%d', date: '$completedAt' } },
-        count: { $sum: 1 },
-      },
-    },
-  ]);
-
-  // events: grouped by their scheduled date
-  const eventMatch: Record<string, unknown> = { roomId: roomObjectId };
-  if (from || to) {
-    const eRange: Record<string, Date> = {};
-    if (from) eRange.$gte = from;
-    if (to) eRange.$lte = to;
-    eventMatch.date = eRange;
-  }
-
-  const eventRows = await EventModel.aggregate<AggRow>([
-    { $match: eventMatch },
-    {
-      $group: {
-        _id: { $dateToString: { format: '%Y-%m-%d', date: '$date' } },
-        count: { $sum: 1 },
-      },
-    },
-  ]);
-
-  const days = mergeDays(sessionRows, taskRows, eventRows);
-
-  // also return the full event list so the day panel can render titles without a
-  // second round trip. reuses the normal list path so serialization stays identical.
-  const events: PublicEvent[] = await listEvents(userId, roomId, {
-    from: range.from,
-    to: range.to,
-  });
-
-  return { days, events };
-}
-
-interface RoomRow {
-  _id: mongoose.Types.ObjectId;
-  name: string;
-}
-
-export async function getDashboardCalendar(
-  userId: string,
-  range: Range,
-): Promise<DashboardCalendarResponse> {
-  const { from, to } = parseRange(range);
-
-  // rooms the user is a member of — the aggregation only considers these
-  const memberships = await Membership.find({ userId }).select('roomId').lean();
-  const roomIds = memberships.map((m) => m.roomId as unknown as mongoose.Types.ObjectId);
-  if (roomIds.length === 0) return { days: [] };
-
-  const rooms = (await Room.find({ _id: { $in: roomIds } })
-    .select('name')
-    .lean()) as unknown as RoomRow[];
-  const roomNameMap = new Map<string, string>(
-    rooms.map((r) => [String(r._id), r.name]),
-  );
-
-  const sessionMatch: Record<string, unknown> = {
-    userId: new mongoose.Types.ObjectId(userId),
-    roomId: { $in: roomIds },
-    endTime: { $ne: null },
-    duration: { $ne: null },
-  };
-  if (from || to) {
-    const startRange: Record<string, Date> = {};
-    if (from) startRange.$gte = from;
-    if (to) startRange.$lte = to;
-    sessionMatch.startTime = startRange;
-  }
-
-  const rows = await Session.aggregate<{
-    _id: { date: string; roomId: mongoose.Types.ObjectId };
-    totalDuration: number;
-    sessionCount: number;
-  }>([
-    { $match: sessionMatch },
-    {
-      $group: {
-        _id: {
-          date: { $dateToString: { format: '%Y-%m-%d', date: '$startTime' } },
-          roomId: '$roomId',
+  await assertCan(userId, roomId, 'room.read');
+  const { start, end } = instantsOf(range);
+  const id = new Types.ObjectId(roomId);
+  const [tracked, completed, events] = await Promise.all([
+    Session.aggregate<{ _id: string; totalDuration: number; sessionCount: number }>([
+      { $match: { roomId: id, endTime: { $ne: null }, startTime: { $gte: start, $lt: end } } },
+      {
+        $group: {
+          _id: byDay('$startTime', range.tz),
+          totalDuration: { $sum: '$duration' },
+          sessionCount: { $sum: 1 },
         },
+      },
+    ]),
+    Task.aggregate<{ _id: string; count: number }>([
+      { $match: { roomId: id, completedAt: { $gte: start, $lt: end } } },
+      { $group: { _id: byDay('$completedAt', range.tz), count: { $sum: 1 } } },
+    ]),
+    listEvents(userId, roomId, { from: range.from, to: range.to }),
+  ]);
+
+  const days = new Map<string, CalendarDay>();
+  for (const { _id: date, totalDuration, sessionCount } of tracked) {
+    days.set(date, { date, totalDuration, sessionCount, completedTaskCount: 0 });
+  }
+  for (const { _id: date, count } of completed) {
+    const day = days.get(date) ?? { date, totalDuration: 0, sessionCount: 0, completedTaskCount: 0 };
+    days.set(date, { ...day, completedTaskCount: count });
+  }
+  return {
+    days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    events,
+  };
+}
+
+async function roomNames(ids: Types.ObjectId[]): Promise<(id: Types.ObjectId) => string> {
+  const rooms = await Room.find({ _id: { $in: ids } }).select('name').lean();
+  const names = new Map(rooms.map((r) => [String(r._id), r.name]));
+  return (id) => names.get(String(id)) ?? 'deleted room';
+}
+
+export async function getMyCalendar(
+  userId: string,
+  range: DayRange,
+): Promise<DashboardCalendarDay[]> {
+  const { start, end } = instantsOf(range);
+  const rows = await Session.aggregate<{
+    _id: { date: string; roomId: Types.ObjectId };
+    totalDuration: number;
+    sessionCount: number;
+  }>([
+    {
+      $match: {
+        userId: new Types.ObjectId(userId),
+        endTime: { $ne: null },
+        startTime: { $gte: start, $lt: end },
+      },
+    },
+    {
+      $group: {
+        _id: { date: byDay('$startTime', range.tz), roomId: '$roomId' },
         totalDuration: { $sum: '$duration' },
         sessionCount: { $sum: 1 },
       },
     },
+    { $sort: { '_id.date': 1, totalDuration: -1 } },
+  ]);
+  const nameOf = await roomNames(rows.map((r) => r._id.roomId));
+
+  const days = new Map<string, DashboardCalendarDay>();
+  for (const { _id, totalDuration, sessionCount } of rows) {
+    const day = days.get(_id.date) ?? { date: _id.date, totalDuration: 0, sessionCount: 0, rooms: [] };
+    day.totalDuration += totalDuration;
+    day.sessionCount += sessionCount;
+    day.rooms.push({ roomId: String(_id.roomId), roomName: nameOf(_id.roomId), totalDuration });
+    days.set(_id.date, day);
+  }
+  return [...days.values()];
+}
+
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+export async function getToday(userId: string, tz: string): Promise<TodayResponse> {
+  const date = dayIn(tz, new Date());
+  const monday = weekStart(date);
+  const today: DayRange = { from: date, to: date, tz };
+  const { start, end } = instantsOf(today);
+  const roomIds = (await Membership.find({ userId }).select('roomId').lean()).map((m) => m.roomId);
+  const horizon = new Date(addDays(date, 14));
+
+  const [{ entries }, week, completed, events, due] = await Promise.all([
+    getTimesheet(userId, today),
+    getMyCalendar(userId, weekOf(monday, tz)),
+    Task.find({
+      roomId: { $in: roomIds },
+      assignedTo: userId,
+      completedAt: { $gte: start, $lt: end },
+    })
+      .select('title roomId')
+      .limit(50)
+      .lean(),
+    EventModel.find({ roomId: { $in: roomIds }, date: { $gte: new Date(date), $lte: horizon } })
+      .sort({ date: 1 })
+      .limit(20)
+      .lean(),
+    // overdue ones stay on the list until they're done.
+    Task.find({
+      roomId: { $in: roomIds },
+      assignedTo: userId,
+      status: { $ne: 'done' },
+      dueDate: { $ne: null, $lte: horizon },
+    })
+      .sort({ dueDate: 1 })
+      .limit(20)
+      .lean(),
   ]);
 
-  // fold per-room rows into per-day rollups with a breakdown
-  const dayMap = new Map<string, DashboardCalendarDay>();
-  for (const row of rows) {
-    const date = row._id.date;
-    const roomId = String(row._id.roomId);
-    const existing =
-      dayMap.get(date) ?? { date, totalDuration: 0, sessionCount: 0, rooms: [] };
-    existing.totalDuration += row.totalDuration;
-    existing.sessionCount += row.sessionCount;
-    existing.rooms.push({
-      roomId,
-      roomName: roomNameMap.get(roomId) ?? 'unknown',
-      totalDuration: row.totalDuration,
-      sessionCount: row.sessionCount,
-    });
-    dayMap.set(date, existing);
-  }
+  const nameOf = await roomNames([...completed, ...events, ...due].map((x) => x.roomId));
+  const finished = entries.filter((e) => e.endTime !== null);
+  const total = finished.reduce((sum, e) => sum + (e.duration ?? 0), 0);
+  const sentence = [
+    finished.length > 0
+      ? `${formatDuration(total)} so far, in ${plural(finished.length, 'session')}.`
+      : 'nothing tracked yet.',
+    completed.length > 0 ? `${plural(completed.length, 'task')} finished.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
-  const days = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
-  return { days };
+  return {
+    date,
+    tz,
+    sentence,
+    entries,
+    completedTasks: completed.map((t) => ({
+      id: String(t._id),
+      roomId: String(t.roomId),
+      roomName: nameOf(t.roomId),
+      title: t.title,
+    })),
+    week: Array.from({ length: 7 }, (_, i) => {
+      const day = addDays(monday, i);
+      return { date: day, totalDuration: week.find((d) => d.date === day)?.totalDuration ?? 0 };
+    }),
+    upcoming: [
+      ...events.map((e) => ({
+        kind: 'event' as const,
+        id: String(e._id),
+        roomId: String(e.roomId),
+        roomName: nameOf(e.roomId),
+        title: e.title,
+        label: e.type,
+        date: e.date.toISOString().slice(0, 10),
+      })),
+      ...due.map((t) => ({
+        kind: 'task' as const,
+        id: String(t._id),
+        roomId: String(t.roomId),
+        roomName: nameOf(t.roomId),
+        title: t.title,
+        label: 'task due',
+        date: (t.dueDate as Date).toISOString().slice(0, 10),
+      })),
+    ].sort((a, b) => a.date.localeCompare(b.date)),
+  };
 }

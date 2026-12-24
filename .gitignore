@@ -57,4 +57,3 @@ credentials.json
 # runtime artifacts
 pids
 *.pid
-*.seed

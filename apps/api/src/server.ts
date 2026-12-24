@@ -1,38 +1,25 @@
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
-import { connectDatabase, disconnectDatabase } from './config/db.js';
-import { logger } from './utils/logger.js';
+import { connectDatabase, disconnectDatabase } from './db/connect.js';
 import { initRealtime, shutdownRealtime } from './realtime/io.js';
-import { initErrorTracking } from './utils/error-tracking.js';
+import { logger } from './utils/logger.js';
 
-async function bootstrap() {
-  initErrorTracking();
-  await connectDatabase();
-  const app = createApp();
+await connectDatabase();
 
-  // wrap express in an http.Server so socket.io can share the same port.
-  const server = createServer(app);
-  initRealtime(server);
+const server = createServer(createApp());
+initRealtime(server);
+server.listen(env.PORT, () => logger.info(`api on port ${env.PORT}`));
 
-  server.listen(env.PORT, () => {
-    logger.info({ port: env.PORT }, `api listening on http://localhost:${env.PORT}`);
-  });
-
-  const shutdown = async (signal: string) => {
-    logger.info({ signal }, 'shutting down');
-    await shutdownRealtime();
-    server.close(async () => {
-      await disconnectDatabase();
-      process.exit(0);
-    });
-  };
-
-  process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+let stopping = false;
+async function stop(signal: string): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  logger.info({ signal }, 'shutting down');
+  // closing socket.io also closes the http server under it.
+  await shutdownRealtime();
+  await disconnectDatabase();
+  process.exit(0);
 }
-
-bootstrap().catch((err) => {
-  logger.fatal({ err }, 'bootstrap failed');
-  process.exit(1);
-});
+process.on('SIGINT', () => void stop('SIGINT'));
+process.on('SIGTERM', () => void stop('SIGTERM'));

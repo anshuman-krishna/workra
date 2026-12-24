@@ -1,22 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import mongoose from 'mongoose';
-import { setupTestDb, teardownTestDb, clearCollections } from './setup.js';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { useDatabase } from './setup.js';
 import * as authService from '../src/services/auth.service.js';
 import * as sessionService from '../src/services/session.service.js';
 import * as taskService from '../src/services/task.service.js';
 import * as roomService from '../src/services/room.service.js';
 
-beforeAll(async () => {
-  await setupTestDb();
-});
-
-afterAll(async () => {
-  await teardownTestDb();
-});
-
-beforeEach(async () => {
-  await clearCollections();
-});
+useDatabase();
 
 describe('auth', () => {
   it('signup returns user and tokens', async () => {
@@ -84,7 +73,6 @@ describe('rooms', () => {
   let userId: string;
 
   beforeEach(async () => {
-    await clearCollections();
     const result = await authService.signup({
       name: 'room tester',
       email: 'room@example.com',
@@ -106,7 +94,10 @@ describe('rooms', () => {
 
   it('join room by invite code', async () => {
     const room = await roomService.createRoom(userId, 'invite test');
-    const invite = await roomService.getRoomInvite(room.id);
+    const invite = await roomService.createInvite(userId, room.id, {
+      role: 'collaborator',
+      expiresInDays: 7,
+    });
 
     // create a second user
     const other = await authService.signup({
@@ -127,7 +118,6 @@ describe('sessions', () => {
   let roomId: string;
 
   beforeEach(async () => {
-    await clearCollections();
     const auth = await authService.signup({
       name: 'session tester',
       email: 'session@example.com',
@@ -176,7 +166,6 @@ describe('tasks', () => {
   let roomId: string;
 
   beforeEach(async () => {
-    await clearCollections();
     const auth = await authService.signup({
       name: 'task tester',
       email: 'task@example.com',
@@ -261,8 +250,8 @@ describe('tasks', () => {
 
     await taskService.deleteTask(userId, task.id);
 
-    const sessions = await sessionService.listRoomSessions(roomId, { limit: 100 });
+    const sessions = await sessionService.listRoomSessions(userId, roomId, { limit: 100 });
     expect(sessions).toHaveLength(1);
-    expect(sessions[0].linkedTaskId).toBeNull();
+    expect(sessions[0].linkedTask).toBeNull();
   });
 });
