@@ -4,10 +4,17 @@ import { fileTypeFromBuffer } from 'file-type';
 import { Types } from 'mongoose';
 import { can, type FileWithUrl, type PublicFile } from '@workra/shared';
 import { env } from '../config/env.js';
-import { FileModel, type FileDoc, type IFile } from '../models/file.model.js';
+import { currentFiles, FileModel, type FileDoc, type IFile } from '../models/file.model.js';
 import { tellRoom } from '../realtime/emit.js';
 import { storage } from '../storage/index.js';
-import { AppError, badRequest, forbidden, notFound } from '../utils/errors.js';
+import {
+  AppError,
+  badRequest,
+  conflict,
+  forbidden,
+  isDuplicateKey,
+  notFound,
+} from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { assertCan, toId } from './access.js';
 import * as activityLog from './activity-log.service.js';
@@ -35,8 +42,6 @@ async function toPublicFiles(files: IFile[]): Promise<PublicFile[]> {
     mimeType: file.mimeType,
     size: file.size,
     version: file.version,
-    rootFileId: String(file.rootFileId),
-    isLatest: file.isLatest,
     uploadedBy: person(file.uploadedBy),
     createdAt: file.createdAt.toISOString(),
   }));
@@ -82,6 +87,36 @@ async function assertRoomFor(roomId: string, size: number): Promise<void> {
   }
 }
 
+// the rows are what counts. bytes that could not be removed are logged, nobody has to wait
+// for them.
+async function discard(keys: string[]): Promise<void> {
+  const results = await Promise.allSettled(keys.map((key) => storage.delete(key)));
+  const left = keys.filter((_, i) => results[i].status === 'rejected');
+  if (left.length > 0) logger.error({ keys: left }, 'could not delete stored files');
+}
+
+// uploads that arrive together all read the same newest version. the unique index lets one
+// of them have the next number and the others look again.
+async function addVersion(
+  row: Pick<IFile, 'name' | 'mimeType' | 'size' | 'storageKey'> & {
+    roomId: string;
+    uploadedBy: string;
+  },
+): Promise<FileDoc> {
+  for (let tries = 0; tries < 20; tries += 1) {
+    const newest = await FileModel.findOne({ roomId: row.roomId, name: row.name })
+      .sort({ version: -1 })
+      .select('version')
+      .lean();
+    try {
+      return await FileModel.create({ ...row, version: (newest?.version ?? 0) + 1 });
+    } catch (err) {
+      if (!isDuplicateKey(err)) throw err;
+    }
+  }
+  throw conflict('too many uploads of this file at once, try again');
+}
+
 export async function uploadFile(
   userId: string,
   roomId: string,
@@ -97,37 +132,30 @@ export async function uploadFile(
   const storageKey = `rooms/${roomId}/${randomBytes(16).toString('hex')}${extension}`;
   await storage.put(storageKey, input.buffer, mimeType);
 
-  const previous = await FileModel.findOneAndUpdate(
-    { roomId, name, isLatest: true },
-    { $set: { isLatest: false } },
-  );
-
-  let file: FileDoc;
+  let file: FileDoc | undefined;
   try {
-    const _id = new Types.ObjectId();
-    file = await FileModel.create({
-      _id,
+    file = await addVersion({
       roomId,
-      rootFileId: previous?.rootFileId ?? _id,
       name,
       mimeType,
       size: input.buffer.length,
       storageKey,
-      version: (previous?.version ?? 0) + 1,
       uploadedBy: userId,
     });
+    // uploads side by side each passed the check above alone. this one counts them together.
+    await assertRoomFor(roomId, 0);
   } catch (err) {
-    if (previous) await FileModel.updateOne({ _id: previous._id }, { $set: { isLatest: true } });
-    await storage.delete(storageKey);
+    await file?.deleteOne();
+    await discard([storageKey]);
     throw err;
   }
 
   void activityLog.record({
     userId,
     roomId,
-    type: previous ? 'file_versioned' : 'file_uploaded',
+    type: file.version > 1 ? 'file_versioned' : 'file_uploaded',
     entityId: file._id,
-    metadata: { name, ...(previous ? { version: file.version } : {}) },
+    metadata: { name, ...(file.version > 1 ? { version: file.version } : {}) },
   });
   tellRoom(roomId, 'files');
   return (await toPublicFiles([file]))[0];
@@ -135,11 +163,7 @@ export async function uploadFile(
 
 export async function listFiles(userId: string, roomId: string): Promise<PublicFile[]> {
   await assertCan(userId, roomId, 'room.read');
-  const files = await FileModel.find({ roomId, isLatest: true })
-    .sort({ createdAt: -1, _id: 1 })
-    .limit(500)
-    .lean();
-  return toPublicFiles(files);
+  return toPublicFiles(await currentFiles({ roomId: toId(roomId, 'room') }, 500));
 }
 
 async function readable(userId: string, fileId: string): Promise<IFile> {
@@ -160,8 +184,8 @@ export async function getFileWithUrl(userId: string, fileId: string): Promise<Fi
 
 export async function listFileVersions(userId: string, fileId: string): Promise<PublicFile[]> {
   const file = await readable(userId, fileId);
-  const versions = await FileModel.find({ rootFileId: file.rootFileId })
-    .sort({ version: -1, _id: 1 })
+  const versions = await FileModel.find({ roomId: file.roomId, name: file.name })
+    .sort({ version: -1 })
     .limit(200)
     .lean();
   return toPublicFiles(versions);
@@ -171,18 +195,15 @@ export async function listFileVersions(userId: string, fileId: string): Promise<
 export async function deleteFile(userId: string, fileId: string): Promise<void> {
   const file = await readable(userId, fileId);
   const role = await assertCan(userId, file.roomId, 'files.write');
-  const versions = await FileModel.find({ rootFileId: file.rootFileId }).lean();
+  const versions = await FileModel.find({ roomId: file.roomId, name: file.name }).lean();
   const allMine = versions.every((v) => String(v.uploadedBy) === userId);
   if (!allMine && !can(role, 'files.delete_any')) {
     throw forbidden('only the room owner can delete files other people uploaded');
   }
 
-  await FileModel.deleteMany({ rootFileId: file.rootFileId });
-  const results = await Promise.allSettled(versions.map((v) => storage.delete(v.storageKey)));
-  const orphaned = versions.filter((_, i) => results[i].status === 'rejected');
-  if (orphaned.length > 0) {
-    logger.error({ keys: orphaned.map((v) => v.storageKey) }, 'could not delete stored files');
-  }
+  // only what was checked above. a version that arrives in the meantime stays.
+  await FileModel.deleteMany({ _id: { $in: versions.map((v) => v._id) } });
+  await discard(versions.map((v) => v.storageKey));
 
   void activityLog.record({
     userId,

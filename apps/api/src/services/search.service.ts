@@ -1,5 +1,5 @@
 import type { SearchResult } from '@workra/shared';
-import { FileModel } from '../models/file.model.js';
+import { currentFiles } from '../models/file.model.js';
 import { Membership } from '../models/membership.model.js';
 import { Room } from '../models/room.model.js';
 import { Session } from '../models/session.model.js';
@@ -20,10 +20,7 @@ export async function search(userId: string, q: string): Promise<SearchResult[]>
       .sort({ startTime: -1 })
       .limit(PER_KIND)
       .lean(),
-    FileModel.find({ ...scope, isLatest: true, name: pattern })
-      .sort({ createdAt: -1 })
-      .limit(PER_KIND)
-      .lean(),
+    currentFiles({ ...scope, name: pattern }, PER_KIND),
   ]);
   const nameOf = new Map(rooms.map((r) => [String(r._id), r.name]));
   const hit = (

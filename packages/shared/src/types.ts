@@ -151,8 +151,6 @@ export interface PublicFile {
   mimeType: string;
   size: number;
   version: number;
-  rootFileId: string;
-  isLatest: boolean;
   uploadedBy: PublicMember;
   createdAt: string;
 }
