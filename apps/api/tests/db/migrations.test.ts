@@ -126,15 +126,26 @@ describe('a database left behind by version one', () => {
     const logo3 = row('logo.pdf', 6, 2, true, logo1._id);
     // an upload that failed halfway: nothing is latest, so the room stopped listing it.
     const hidden = row('hidden.pdf', 7, 1, false);
+    // names went through latin-1 on their way in.
+    const mangled = Buffer.from('orçamento.pdf').toString('latin1');
+    const budget1 = row(mangled, 7, 1, false);
+    const budget2 = row(mangled, 8, 2, true, budget1._id);
     // nothing wrong with these.
+    const accent = row('março.pdf', 7, 1, true);
     const brief1 = row('brief.pdf', 8, 1, false);
     const brief2 = row('brief.pdf', 9, 2, true, brief1._id);
     const elsewhere = row('plan.pdf', 10, 1, true, undefined, otherRoomId);
 
     const before = [
-      plan3, plan2, plan1, logo3, logo2, logo1, hidden, brief2, brief1, elsewhere,
+      plan3, plan2, plan1, logo3, logo2, logo1, hidden, budget2, budget1, accent, brief2, brief1,
+      elsewhere,
     ];
     await raw().insertMany(before);
+    const log = () => mongoose.connection.collection('activitylogs');
+    await log().insertMany([
+      { type: 'file_uploaded', userId, roomId, metadata: { name: mangled }, createdAt: new Date() },
+      { type: 'room_created', userId, roomId, metadata: { name: 'Verão' }, createdAt: new Date() },
+    ]);
     await raw().createIndex({ roomId: 1, name: 1, isLatest: 1 });
     await mongoose.connection.collection('memberships').insertMany([
       { userId, roomId, role: 'owner', joinedAt: new Date() },
@@ -150,23 +161,31 @@ describe('a database left behind by version one', () => {
       [plan1, 1], [plan2, 2], [plan3, 3],
       [logo1, 1], [logo2, 2], [logo3, 3],
       [hidden, 1],
+      [budget1, 1], [budget2, 2],
+      [accent, 1],
       [brief1, 1], [brief2, 2],
       [elsewhere, 1],
     ]);
     const expected = before.map((file) => {
       const { isLatest: _flag, rootFileId: _root, ...kept } = file;
-      return { ...kept, version: numbers.get(file) };
+      const name = file.name === mangled ? 'orçamento.pdf' : file.name;
+      return { ...kept, name, version: numbers.get(file) };
     });
     const byId = (a: { _id: unknown }, b: { _id: unknown }) =>
       String(a._id).localeCompare(String(b._id));
     const after = await raw().find().toArray();
     expect(after.sort(byId)).toEqual(expected.sort(byId));
 
+    const named = (await log().find().sort({ type: 1 }).toArray()).map((a) => a.metadata.name);
+    expect(named).toEqual(['orçamento.pdf', 'Verão']);
+
     const user = String(userId);
     const listed = await fileService.listFiles(user, String(roomId));
     expect(listed.map((f) => [f.name, f.version, f.id])).toEqual([
       ['brief.pdf', 2, String(brief2._id)],
+      ['orçamento.pdf', 2, String(budget2._id)],
       ['hidden.pdf', 1, String(hidden._id)],
+      ['março.pdf', 1, String(accent._id)],
       ['logo.pdf', 3, String(logo3._id)],
       ['plan.pdf', 3, String(plan3._id)],
     ]);
@@ -177,11 +196,13 @@ describe('a database left behind by version one', () => {
     await expect(raw().insertOne(row('plan.pdf', 11, 1, true))).rejects.toMatchObject({
       code: 11000,
     });
-    const next = await fileService.uploadFile(user, String(roomId), {
-      name: 'plan.pdf',
-      buffer: Buffer.from('the next one'),
-    });
-    expect(next.version).toBe(4);
+    for (const [name, version] of [['plan.pdf', 4], ['orçamento.pdf', 3]] as const) {
+      const next = await fileService.uploadFile(user, String(roomId), {
+        name,
+        buffer: Buffer.from('the next one'),
+      });
+      expect(next.version).toBe(version);
+    }
 
     // and once more from the top, as if nobody had noted that it ran.
     const settled = await raw().find().sort({ _id: 1 }).toArray();

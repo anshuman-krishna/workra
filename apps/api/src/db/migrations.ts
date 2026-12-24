@@ -15,6 +15,18 @@ async function dropIndex(db: Db, collection: string, name: string): Promise<void
     });
 }
 
+// "março.pdf" read as latin-1 is "marÃ§o.pdf". turning it back only works if that is what
+// happened: a name that was right all along isn't valid utf-8 when read this way.
+function unmangle(name: string): string {
+  const bytes = Buffer.from(name, 'latin1');
+  if (bytes.toString('latin1') !== name) return name;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes).normalize('NFC');
+  } catch {
+    return name;
+  }
+}
+
 // each step is safe to run twice, so two instances booting together is fine. new fields on
 // sessions and rooms all have defaults and need no migration.
 const steps: Array<{ name: string; run: (db: Db) => Promise<void> }> = [
@@ -42,6 +54,22 @@ const steps: Array<{ name: string; run: (db: Db) => Promise<void> }> = [
       await db
         .collection('activitylogs')
         .updateMany({ type: 'message_sent' }, { $unset: { 'metadata.preview': '' } });
+    },
+  },
+  {
+    // uploads used to take file names for latin-1, so every accent came out as two characters.
+    // left like that, the next upload of the same file would look like a new one.
+    name: '2026-12-repair-file-names',
+    run: async (db) => {
+      const beyondAscii = { $regex: '[^ -~]' };
+      for await (const { _id, name } of db.collection('files').find({ name: beyondAscii })) {
+        await db.collection('files').updateOne({ _id }, { $set: { name: unmangle(name) } });
+      }
+      const log = db.collection('activitylogs');
+      const mentions = log.find({ type: { $regex: '^file_' }, 'metadata.name': beyondAscii });
+      for await (const { _id, metadata } of mentions) {
+        await log.updateOne({ _id }, { $set: { 'metadata.name': unmangle(metadata.name) } });
+      }
     },
   },
   {
