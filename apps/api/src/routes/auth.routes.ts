@@ -1,14 +1,65 @@
-import { Router } from 'express';
-import { signupSchema, loginSchema } from '@workra/shared';
-import * as authController from '../controllers/auth.controller.js';
-import { validateBody } from '../middlewares/validate.middleware.js';
-import { authLimiter } from '../middlewares/rate-limit.middleware.js';
+import { Router, type CookieOptions, type Response } from 'express';
+import { loginSchema, signupSchema } from '@workra/shared';
+import { env, isProd } from '../config/env.js';
+import { sameOrigin } from '../middlewares/auth.js';
+import {
+  loginAccountLimiter,
+  loginIpLimiter,
+  refreshLimiter,
+  signupLimiter,
+} from '../middlewares/limits.js';
+import * as auth from '../services/auth.service.js';
+import { unauthorized } from '../utils/errors.js';
 
-const router = Router();
+const COOKIE = 'workra_refresh';
 
-router.post('/signup', authLimiter, validateBody(signupSchema), authController.signup);
-router.post('/login', authLimiter, validateBody(loginSchema), authController.login);
-router.post('/refresh', authLimiter, authController.refresh);
-router.post('/logout', authController.logout);
+const cookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite: 'strict',
+  domain: env.COOKIE_DOMAIN,
+  // sent to these routes and nowhere else.
+  path: '/api/v1/auth',
+};
 
-export default router;
+function setCookie(res: Response, refreshToken: string, expires: Date): void {
+  res.cookie(COOKIE, refreshToken, { ...cookieOptions, expires });
+}
+
+export const authRoutes = Router();
+
+authRoutes.use(sameOrigin);
+
+authRoutes.post('/signup', signupLimiter, async (req, res) => {
+  const input = signupSchema.parse(req.body);
+  const result = await auth.signup(input, req.get('user-agent'));
+  setCookie(res, result.refreshToken, result.refreshExpiresAt);
+  res.status(201).json({ user: result.user, accessToken: result.accessToken });
+});
+
+authRoutes.post('/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
+  const input = loginSchema.parse(req.body);
+  const result = await auth.login(input, req.get('user-agent'));
+  setCookie(res, result.refreshToken, result.refreshExpiresAt);
+  res.json({ user: result.user, accessToken: result.accessToken });
+});
+
+authRoutes.post('/refresh', refreshLimiter, async (req, res) => {
+  const token: unknown = req.cookies[COOKIE];
+  if (typeof token !== 'string') throw unauthorized('not signed in');
+  try {
+    const { user, accessToken, refreshToken, refreshExpiresAt } = await auth.refresh(token);
+    if (refreshToken && refreshExpiresAt) setCookie(res, refreshToken, refreshExpiresAt);
+    res.json({ user, accessToken });
+  } catch (err) {
+    res.clearCookie(COOKIE, cookieOptions);
+    throw err;
+  }
+});
+
+authRoutes.post('/logout', async (req, res) => {
+  const token: unknown = req.cookies[COOKIE];
+  await auth.logout(typeof token === 'string' ? token : undefined);
+  res.clearCookie(COOKIE, cookieOptions);
+  res.status(204).end();
+});
