@@ -3,11 +3,15 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import type { RoomRole } from '@workra/shared';
 import { createApp } from '../../src/app.js';
+import { itemRoutes } from '../../src/routes/item.routes.js';
+import { roomRoutes } from '../../src/routes/room.routes.js';
+import { sessionRoutes } from '../../src/routes/session.routes.js';
 import * as eventService from '../../src/services/event.service.js';
 import * as fileService from '../../src/services/file.service.js';
 import * as messageService from '../../src/services/message.service.js';
 import * as roomService from '../../src/services/room.service.js';
 import * as sessionService from '../../src/services/session.service.js';
+import * as shareService from '../../src/services/share.service.js';
 import * as taskService from '../../src/services/task.service.js';
 import { addMember, newRoom, newUser, useDatabase } from '../setup.js';
 
@@ -38,6 +42,7 @@ const routes: Array<[Method, string, RoomRole[], object?]> = [
   ['delete', '/rooms/{room}/members/{member}', owner],
   ['get', '/rooms/{room}/invites', owner],
   ['post', '/rooms/{room}/invites', owner, {}],
+  ['delete', '/rooms/{room}/invites/{invite}', owner],
   ['get', '/rooms/{room}/sessions', all],
   ['get', '/rooms/{room}/hours', all],
   ['get', '/rooms/{room}/tasks', all],
@@ -54,6 +59,7 @@ const routes: Array<[Method, string, RoomRole[], object?]> = [
   ['post', '/rooms/{room}/report/pdf', all, body],
   ['get', '/rooms/{room}/shares', owner],
   ['post', '/rooms/{room}/shares', owner, body],
+  ['delete', '/rooms/{room}/shares/{share}', owner],
   ['post', '/sessions/start', team, { roomId: '{room}', intent: 'work' }],
   ['post', '/sessions', team, { roomId: '{room}', ...entry }],
   ['patch', '/sessions/{session}', owner, { intent: 'changed' }],
@@ -73,7 +79,7 @@ const routes: Array<[Method, string, RoomRole[], object?]> = [
 async function roomWithEverything() {
   const { owner: boss, roomId } = await newRoom();
   const bystander = await addMember(boss.id, roomId);
-  const [task, file, message, event, session] = await Promise.all([
+  const [task, file, message, event, session, invite, share] = await Promise.all([
     taskService.createTask(boss.id, roomId, { title: 'theirs' }),
     fileService.uploadFile(boss.id, roomId, { name: 'theirs.txt', buffer: Buffer.from('x') }),
     messageService.sendMessage(boss.id, roomId, { content: 'theirs' }),
@@ -88,6 +94,8 @@ async function roomWithEverything() {
       startTime: '2026-04-01T09:00:00Z',
       endTime: '2026-04-01T10:00:00Z',
     }),
+    roomService.createInvite(boss.id, roomId, { role: 'client', expiresInDays: 7 }),
+    shareService.createShare(boss.id, roomId, body),
   ]);
   const ids: Record<string, string> = {
     room: roomId,
@@ -97,6 +105,8 @@ async function roomWithEverything() {
     message: message.id,
     event: event.id,
     session: session.id,
+    invite: invite.id,
+    share: share.id,
   };
   return { boss, roomId, fill: (text: string) => text.replace(/\{(\w+)\}/g, (_, k) => ids[k]) };
 }
@@ -111,6 +121,36 @@ async function become(who: Who, boss: { id: string; bearer: string }, roomId: st
 }
 
 describe('who can do what in a room', () => {
+  // so that a new route can't be forgotten up there.
+  it('leaves no route out', () => {
+    const listed = routes.map(([method, path]) => `${method} ${path.replace(/\?.*/, '')}`);
+    const served = [
+      { at: '/rooms', router: roomRoutes },
+      { at: '/sessions', router: sessionRoutes },
+      { at: '', router: itemRoutes },
+    ].flatMap(({ at, router }) =>
+      router.stack.flatMap(({ route }) =>
+        route ? route.stack.map(({ method }) => `${method} ${at}${route.path}`) : [],
+      ),
+    );
+    const plain = (route: string) => route.replace(/\{\w+\}|:\w+/g, '*').replace(/\/$/, '');
+    const known = new Set(listed.map(plain));
+    const missing = new Set(served.map(plain).filter((route) => !known.has(route)));
+    expect([...missing].sort()).toEqual([
+      // about nobody's room in particular.
+      'get /rooms',
+      'get /sessions/active',
+      'post /rooms',
+      'post /rooms/*/files', // takes a form, see uploads.test.ts
+      'post /rooms/*/leave', // the owner can't, see below
+      'post /rooms/*/report/draft', // drafts.test.ts
+      'post /rooms/join',
+      'post /rooms/join/preview',
+      'post /sessions/active/draft',
+      'post /sessions/stop',
+    ]);
+  });
+
   it.each(routes)('%s %s is for %j', async (method, path, allowed, payload) => {
     for (const who of ['client', 'collaborator', 'outsider', 'removed', 'owner'] as const) {
       const { boss, roomId, fill } = await roomWithEverything();
@@ -215,6 +255,17 @@ describe('people', () => {
     await sessionService.startSession(member.id, roomId, { intent: 'still going' });
     await roomService.removeMember(boss.id, roomId, member.id);
     expect(await sessionService.getActiveSession(member.id)).toBeNull();
+  });
+
+  it('can leave, unless they own the room, and are out from then on', async () => {
+    const { owner: boss, roomId } = await newRoom();
+    const guest = await addMember(boss.id, roomId, 'client');
+    const leave = () =>
+      request(app).post(`/api/v1/rooms/${roomId}/leave`).set('Authorization', guest.bearer);
+    expect((await leave()).status).toBe(204);
+    expect((await leave()).status).toBe(403);
+    const list = await request(app).get('/api/v1/rooms').set('Authorization', guest.bearer);
+    expect(list.body.rooms).toEqual([]);
   });
 
   it('cannot remove or demote the owner, and the owner cannot leave', async () => {
