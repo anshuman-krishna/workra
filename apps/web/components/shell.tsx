@@ -15,6 +15,8 @@ import { Wordmark } from './wordmark';
 
 const PAGES = ['today', 'timesheet', 'calendar', 'rooms'];
 
+const onMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
+
 export function Shell({ children }: { children: ReactNode }) {
   const status = useSession();
   const router = useRouter();
@@ -103,7 +105,7 @@ function Frame({ children }: { children: ReactNode }) {
               onClick={() => setSearching(true)}
               className="py-1 text-faded hover:text-ink"
             >
-              search <kbd className="ml-1 font-sans text-sm max-sm:hidden">ctrl k</kbd>
+              search <kbd className="ml-1 font-sans text-sm max-sm:hidden">{onMac() ? 'cmd k' : 'ctrl k'}</kbd>
             </button>
             <Link
               href="/account"

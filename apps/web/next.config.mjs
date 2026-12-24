@@ -1,7 +1,8 @@
 /** @type {import('next').NextConfig} */
 export default {
   reactStrictMode: true,
-  output: 'standalone',
+  // a folder that runs without node_modules. only the docker image wants one.
+  output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   poweredByHeader: false,
   transpilePackages: ['@workra/shared'],
   async headers() {

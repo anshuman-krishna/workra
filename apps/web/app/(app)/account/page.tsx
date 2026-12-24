@@ -31,9 +31,11 @@ export default function AccountPage() {
         {({ user }) => (
           <div className="grid gap-x-14 gap-y-14 lg:grid-cols-2">
             <Profile user={user} />
-            <Password />
-            <Devices />
-            <Paper />
+            <div className="space-y-14">
+              <Password />
+              <Devices />
+              <Paper />
+            </div>
           </div>
         )}
       </Loaded>
@@ -164,7 +166,7 @@ function Devices() {
 function Paper() {
   const [theme, pick] = useState<Theme>(currentTheme);
   return (
-    <Section title="paper">
+    <Section title="light or dark">
       <div className="flex gap-3 pt-5">
         {(['light', 'dark'] as const).map((t) => (
           <Button

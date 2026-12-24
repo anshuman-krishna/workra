@@ -43,8 +43,8 @@ function Year({ days, from, to }: { days: DashboardCalendarDay[]; from: string; 
 
   return (
     <>
-      <div className="overflow-x-auto pb-2" dir="rtl">
-        <div className="inline-flex gap-[3px]" dir="ltr">
+      <div className="-mx-1 overflow-x-auto pb-2" dir="rtl">
+        <div className="inline-flex gap-[3px] p-1" dir="ltr">
           {weeks.map((week, w) => (
             <div key={week[0]} className="flex flex-col gap-[3px]">
               <span className="h-5 w-[15px] whitespace-nowrap text-sm text-faded">

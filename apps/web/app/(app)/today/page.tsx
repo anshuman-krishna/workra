@@ -7,7 +7,8 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { EntryDialog } from '@/components/entry-dialog';
 import { EntryList } from '@/components/entry-list';
-import { buttonClass, Button, Empty, Loaded, PageHead, Section } from '@/components/ui';
+import { buttonClass } from '@/components/button-class';
+import { Button, Empty, Loaded, PageHead, Section } from '@/components/ui';
 import { formatDuration, longDay, relativeDay, today, weekday } from '@/lib/format';
 import { roomsQuery, todayQuery } from '@/lib/queries';
 
@@ -50,10 +51,10 @@ export default function TodayPage() {
                   </ul>
                 </Section>
               )}
-            </div>
-            <div className="space-y-12">
-              <Week data={data} />
               <Upcoming items={data.upcoming} />
+            </div>
+            <div className="max-lg:order-first">
+              <Week data={data} />
             </div>
           </div>
         )}

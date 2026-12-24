@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { SharedReport } from '@workra/shared';
 import { useParams } from 'next/navigation';
 import { Statement } from '@/components/statement';
-import { buttonClass, Loaded } from '@/components/ui';
+import { buttonClass } from '@/components/button-class';
+import { Loaded } from '@/components/ui';
 import { absolute, api } from '@/lib/api';
 
 export default function SharedReportPage() {

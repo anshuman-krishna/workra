@@ -106,11 +106,11 @@ function Grid({
   const cell = (ms: number) => (ms > 0 ? formatDuration(ms) : '');
   return (
     <div className="overflow-x-auto">
-      <table className="figures w-full min-w-[44rem]">
+      <table className="figures w-full min-w-[46rem] table-fixed">
         <caption className="sr-only">hours per room and day</caption>
         <thead>
           <tr className="border-b border-ink text-left">
-            <th scope="col" className="py-2 font-medium">
+            <th scope="col" className="w-[24%] py-2 font-medium">
               room
             </th>
             {days.map((day) => (
@@ -128,7 +128,7 @@ function Grid({
                 </button>
               </th>
             ))}
-            <th scope="col" className="w-24 py-2 text-right font-medium">
+            <th scope="col" className="py-2 text-right font-medium">
               total
             </th>
           </tr>

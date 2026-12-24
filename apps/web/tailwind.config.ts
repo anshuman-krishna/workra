@@ -1,7 +1,7 @@
 import type { Config } from 'tailwindcss';
 
 export default {
-  content: ['./app/**/*.tsx', './components/**/*.tsx', './lib/**/*.tsx'],
+  content: ['./app/**/*.tsx', './components/**/*.{ts,tsx}', './lib/**/*.ts'],
   theme: {
     // replaces the default palette, so a colour that isn't on this list can't creep in.
     colors: {

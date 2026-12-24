@@ -62,14 +62,14 @@ export function Statement({ report }: { report: SharedReport }) {
           </thead>
           <tbody>
             {sessions.map((s, i) => (
-              <tr key={s.startTime + s.who} className="border-b border-rule align-top">
-                <td className="py-3 pr-3 leading-tight">
+              <tr key={s.startTime + s.who} className="border-b border-rule align-baseline">
+                <td className="py-3 pr-3">
                   {s.day !== sessions[i - 1]?.day && shortDay(s.day)}
                   <span className="block text-sm text-faded">
                     {timeOf(s.startTime, range.tz)} to {timeOf(s.endTime, range.tz)}
                   </span>
                 </td>
-                <td className="py-3 pr-3 leading-snug">
+                <td className="py-3 pr-3">
                   {s.intent}
                   {s.summary && <span className="block text-faded">{s.summary}</span>}
                   {people.size > 1 && <span className="block text-sm text-faded">{s.who}</span>}

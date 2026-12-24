@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSyncExternalStore } from 'react';
 import { mayBeSignedIn } from '@/lib/auth';
-import { buttonClass } from './ui';
+import { buttonClass } from './button-class';
 
 const never = () => () => undefined;
 
