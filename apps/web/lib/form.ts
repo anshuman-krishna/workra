@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { z } from 'zod';
 import { messageOf } from './api';
 
@@ -13,6 +13,8 @@ export interface FormState {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }
 
+const never = () => () => undefined;
+
 // reads the form's own fields and checks them with the schema the api uses.
 export function useForm<Schema extends z.ZodType>(
   schema: Schema,
@@ -20,6 +22,9 @@ export function useForm<Schema extends z.ZodType>(
 ): FormState {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // a form the server printed can be seen before anything listens to it. sent then, the
+  // browser would put its fields in the address, passwords too.
+  const listening = useSyncExternalStore(never, () => true, () => false);
 
   async function run(form: HTMLFormElement) {
     const parsed = schema.safeParse(Object.fromEntries(new FormData(form)));
@@ -43,7 +48,7 @@ export function useForm<Schema extends z.ZodType>(
 
   return {
     errors,
-    busy,
+    busy: busy || !listening,
     onSubmit: (event) => {
       event.preventDefault();
       void run(event.currentTarget);

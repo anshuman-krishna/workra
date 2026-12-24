@@ -29,7 +29,7 @@ export function AccountForm({ isNew = false }: { isNew?: boolean }) {
   return (
     <>
       <h1 className="mb-8">{isNew ? 'create an account' : 'sign in'}</h1>
-      <form onSubmit={form.onSubmit} noValidate className="space-y-5">
+      <form method="post" onSubmit={form.onSubmit} noValidate className="space-y-5">
         <FormError>{form.errors.form}</FormError>
         {isNew && (
           <Input label="your name" name="name" autoComplete="name" error={form.errors.name} />
