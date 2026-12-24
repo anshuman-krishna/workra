@@ -1,48 +1,50 @@
-import mongoose, { Schema, model, type HydratedDocument, type Model } from 'mongoose';
-import { baseSchemaOptions } from '../utils/schema-transform.js';
+import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
 
 export interface ISession {
-  _id: mongoose.Types.ObjectId;
-  userId: mongoose.Types.ObjectId;
-  roomId: mongoose.Types.ObjectId;
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  roomId: Types.ObjectId;
   startTime: Date;
   endTime: Date | null;
   duration: number | null;
   intent: string;
   summary: string | null;
-  linkedTaskId: mongoose.Types.ObjectId | null;
+  linkedTaskId: Types.ObjectId | null;
+  billable: boolean;
+  // the room's rate when the work was done. null on entries logged before a rate was set,
+  // which bill at whatever the room charges now.
+  rate: number | null;
+  source: 'timer' | 'manual';
+  editedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-const sessionSchema = new Schema(
+const sessionSchema = new Schema<ISession>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     roomId: { type: Schema.Types.ObjectId, ref: 'Room', required: true },
-    startTime: { type: Date, required: true, default: () => new Date() },
+    startTime: { type: Date, required: true },
     endTime: { type: Date, default: null },
     duration: { type: Number, default: null },
-    intent: { type: String, required: true, trim: true, minlength: 1, maxlength: 200 },
+    intent: { type: String, required: true, trim: true, maxlength: 200 },
     summary: { type: String, default: null, trim: true, maxlength: 1000 },
-    linkedTaskId: { type: Schema.Types.ObjectId, ref: 'Task', default: null },
+    linkedTaskId: { type: Schema.Types.ObjectId, ref: 'Task', default: null, index: true },
+    billable: { type: Boolean, default: true },
+    rate: { type: Number, default: null },
+    source: { type: String, enum: ['timer', 'manual'], default: 'timer' },
+    editedAt: { type: Date, default: null },
   },
-  baseSchemaOptions,
+  { timestamps: true },
 );
 
-// "active session" lookups
-sessionSchema.index({ userId: 1, endTime: 1 });
-// room timeline scans
 sessionSchema.index({ roomId: 1, startTime: -1 });
-// cross-room recap: user's sessions in a date range
 sessionSchema.index({ userId: 1, startTime: 1 });
-// listSessionsForTask + deleteTask cleanup
-sessionSchema.index({ linkedTaskId: 1 });
-// hard guarantee: at most one active session per user (race-safe)
+// one running timer per person, enforced by the database rather than by a read first.
 sessionSchema.index(
   { userId: 1 },
   { unique: true, partialFilterExpression: { endTime: null } },
 );
 
 export type SessionDoc = HydratedDocument<ISession>;
-
-export const Session: Model<ISession> = model<ISession>('Session', sessionSchema);
+export const Session = model<ISession>('Session', sessionSchema);

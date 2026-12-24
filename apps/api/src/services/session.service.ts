@@ -1,138 +1,118 @@
-import mongoose from 'mongoose';
-import { Session, type SessionDoc } from '../models/session.model.js';
-import { Membership } from '../models/membership.model.js';
-import { User } from '../models/user.model.js';
-import { Task } from '../models/task.model.js';
-import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
-import * as activityLog from './activity-log.service.js';
-import * as ai from './ai.service.js';
-import * as realtime from '../realtime/emit.js';
-import type {
-  ListSessionsQuery,
-  PublicSession,
-  SessionStat,
-  SuggestSessionSummaryResponse,
-  TaskRef,
+import { Types } from 'mongoose';
+import {
+  MAX_ENTRY_MS,
+  addDays,
+  can,
+  type CreateEntryInput,
+  type DayRange,
+  type ListSessionsQuery,
+  type PublicMember,
+  type PublicSession,
+  type SessionChange as PublicChange,
+  type StartSessionInput,
+  type TaskRef,
+  type TimesheetResponse,
+  type UpdateEntryInput,
 } from '@workra/shared';
+import { Room } from '../models/room.model.js';
+import { Session, type ISession, type SessionDoc } from '../models/session.model.js';
+import { SessionChange } from '../models/session-change.model.js';
+import { Task } from '../models/task.model.js';
+import { tellRoom, tellUser } from '../realtime/emit.js';
+import { badRequest, conflict, forbidden, isDuplicateKey, notFound } from '../utils/errors.js';
+import { dayIn, instantsOf } from '../utils/dates.js';
+import { assertCan, toId } from './access.js';
+import * as activityLog from './activity-log.service.js';
+import { loadPeople } from './people.js';
 
-interface PopulatedUser {
-  _id: mongoose.Types.ObjectId;
-  displayName: string;
-  avatarSeed: string;
-}
+// clocks on laptops drift. a timer started "a minute from now" is not worth an error.
+const CLOCK_SLACK = 60_000;
 
 function toPublicSession(
-  session: SessionDoc,
-  user: PopulatedUser,
-  linkedTask: TaskRef | null = null,
+  session: ISession,
+  user: PublicMember,
+  linkedTask: TaskRef | null,
 ): PublicSession {
   return {
     id: String(session._id),
-    userId: String(session.userId),
     roomId: String(session.roomId),
-    user: {
-      id: String(user._id),
-      displayName: user.displayName,
-      avatarSeed: user.avatarSeed,
-    },
+    user,
     startTime: session.startTime.toISOString(),
-    endTime: session.endTime ? session.endTime.toISOString() : null,
+    endTime: session.endTime?.toISOString() ?? null,
     duration: session.duration ?? null,
     intent: session.intent,
     summary: session.summary ?? null,
-    linkedTaskId: session.linkedTaskId ? String(session.linkedTaskId) : null,
     linkedTask,
+    billable: session.billable ?? true,
+    source: session.source ?? 'timer',
+    editedAt: session.editedAt?.toISOString() ?? null,
     createdAt: session.createdAt.toISOString(),
   };
 }
 
-interface TaskRefRow {
-  _id: mongoose.Types.ObjectId;
-  title: string;
-  status: 'todo' | 'in_progress' | 'done';
-}
-
-async function loadTaskRefMap(taskIds: string[]): Promise<Map<string, TaskRef>> {
-  if (taskIds.length === 0) return new Map();
-  const rows = await Task.find({ _id: { $in: taskIds } })
-    .select('title status')
-    .lean();
-  const refs = rows as unknown as TaskRefRow[];
-  return new Map(
-    refs.map((t) => [
+export async function toPublicSessions(sessions: ISession[]): Promise<PublicSession[]> {
+  const taskIds = [...new Set(sessions.flatMap((s) => (s.linkedTaskId ? [s.linkedTaskId] : [])))];
+  const [person, tasks] = await Promise.all([
+    loadPeople(sessions.map((s) => s.userId)),
+    Task.find({ _id: { $in: taskIds } }).select('title status').lean(),
+  ]);
+  const taskById = new Map(
+    tasks.map((t): [string, TaskRef] => [
       String(t._id),
       { id: String(t._id), title: t.title, status: t.status },
     ]),
   );
+  return sessions.map((s) =>
+    toPublicSession(s, person(s.userId), taskById.get(String(s.linkedTaskId)) ?? null),
+  );
 }
 
-async function loadTaskRef(taskId: mongoose.Types.ObjectId | null): Promise<TaskRef | null> {
+const present = async (session: ISession) => (await toPublicSessions([session]))[0];
+
+function announce(session: ISession): void {
+  tellRoom(session.roomId, 'sessions');
+  tellUser(session.userId, 'timer');
+}
+
+async function openRoom(roomId: string | Types.ObjectId) {
+  const room = await Room.findById(roomId).select('hourlyRate archivedAt').lean();
+  if (!room) throw notFound('room not found');
+  if (room.archivedAt) throw badRequest('this room is archived');
+  return room;
+}
+
+async function taskIn(
+  roomId: string | Types.ObjectId,
+  taskId: string | null | undefined,
+): Promise<Types.ObjectId | null> {
   if (!taskId) return null;
-  const row = (await Task.findById(taskId).select('title status').lean()) as unknown as
-    | TaskRefRow
-    | null;
-  if (!row) return null;
-  return { id: String(row._id), title: row.title, status: row.status };
-}
-
-async function loadUserMember(userId: string): Promise<PopulatedUser> {
-  const user = await User.findById(userId).select('displayName avatarSeed').lean();
-  if (!user) throw notFound('user not found');
-  return user as unknown as PopulatedUser;
-}
-
-async function assertMember(userId: string, roomId: string) {
-  if (!mongoose.isValidObjectId(roomId)) throw notFound('room not found');
-  const membership = await Membership.findOne({ userId, roomId });
-  if (!membership) throw forbidden('not a member of this room');
-  return membership;
-}
-
-interface StartSessionInput {
-  intent: string;
-  linkedTaskId?: string | null;
+  const task = await Task.exists({ _id: toId(taskId, 'task'), roomId });
+  if (!task) throw badRequest('task does not belong to this room');
+  return task._id;
 }
 
 export async function startSession(
   userId: string,
   roomId: string,
-  input: StartSessionInput,
+  input: Omit<StartSessionInput, 'roomId'>,
 ): Promise<PublicSession> {
-  await assertMember(userId, roomId);
-
-  // validate the linked task lives in the same room before we touch sessions
-  let linkedTaskRef: TaskRef | null = null;
-  let linkedTaskObjectId: mongoose.Types.ObjectId | null = null;
-  if (input.linkedTaskId) {
-    if (!mongoose.isValidObjectId(input.linkedTaskId)) {
-      throw badRequest('invalid task id');
-    }
-    const task = await Task.findOne({ _id: input.linkedTaskId, roomId });
-    if (!task) throw badRequest('task does not belong to this room');
-    linkedTaskObjectId = task._id as mongoose.Types.ObjectId;
-    linkedTaskRef = { id: String(task._id), title: task.title, status: task.status };
-  }
-
-  // soft check first for a clean error message
-  const existing = await Session.findOne({ userId, endTime: null });
-  if (existing) {
-    throw conflict('you already have an active session');
-  }
+  await assertCan(userId, roomId, 'time.track');
+  const room = await openRoom(roomId);
+  const linkedTaskId = await taskIn(roomId, input.linkedTaskId);
 
   let session: SessionDoc;
   try {
     session = await Session.create({
-      userId: new mongoose.Types.ObjectId(userId),
-      roomId: new mongoose.Types.ObjectId(roomId),
+      userId,
+      roomId,
       startTime: new Date(),
       intent: input.intent,
-      linkedTaskId: linkedTaskObjectId,
+      linkedTaskId,
+      billable: input.billable ?? true,
+      rate: room.hourlyRate ?? null,
     });
   } catch (err) {
-    // partial unique index race
-    if ((err as { code?: number }).code === 11000) {
-      throw conflict('you already have an active session');
-    }
+    if (isDuplicateKey(err)) throw conflict('you already have an active session');
     throw err;
   }
 
@@ -140,211 +120,299 @@ export async function startSession(
     userId,
     roomId,
     type: 'session_started',
-    entityId: String(session._id),
-    metadata: {
-      intent: input.intent,
-      linkedTaskId: linkedTaskRef?.id ?? null,
-    },
+    entityId: session._id,
+    metadata: { intent: input.intent },
   });
-
-  const member = await loadUserMember(userId);
-  const payload = toPublicSession(session, member, linkedTaskRef);
-  realtime.emitSessionStarted(roomId, payload);
-  return payload;
+  announce(session);
+  return present(session);
 }
 
 export async function stopSession(
   userId: string,
   summary?: string,
+  endTime?: string,
 ): Promise<PublicSession> {
   const active = await Session.findOne({ userId, endTime: null });
-  if (!active) {
-    throw badRequest('no active session to stop');
-  }
+  if (!active) throw badRequest('no active session to stop');
 
-  const endTime = new Date();
-  const duration = Math.max(0, endTime.getTime() - active.startTime.getTime());
+  const now = Date.now();
+  const end = endTime ? Date.parse(endTime) : now;
+  if (end < active.startTime.getTime()) throw badRequest('that is before the session started');
+  if (end > now + CLOCK_SLACK) throw badRequest('that is in the future');
 
-  active.endTime = endTime;
-  active.duration = duration;
+  active.endTime = new Date(Math.min(end, now));
+  active.duration = active.endTime.getTime() - active.startTime.getTime();
   if (summary !== undefined) active.summary = summary;
   await active.save();
 
   void activityLog.record({
     userId,
-    roomId: String(active.roomId),
+    roomId: active.roomId,
     type: 'session_completed',
-    entityId: String(active._id),
-    metadata: {
-      intent: active.intent,
-      duration,
-      linkedTaskId: active.linkedTaskId ? String(active.linkedTaskId) : null,
-    },
+    entityId: active._id,
+    metadata: { intent: active.intent, duration: active.duration },
   });
+  announce(active);
+  return present(active);
+}
 
-  const member = await loadUserMember(userId);
-  const linkedTask = await loadTaskRef(active.linkedTaskId);
-  const payload = toPublicSession(active, member, linkedTask);
-  realtime.emitSessionStopped(String(active.roomId), payload);
-  return payload;
+// used when someone loses the right to track time in a room while their timer is running.
+export async function closeTimerIn(userId: string, roomId: string): Promise<void> {
+  const active = await Session.exists({ userId, roomId, endTime: null });
+  if (active) await stopSession(userId);
 }
 
 export async function getActiveSession(userId: string): Promise<PublicSession | null> {
-  const active = await Session.findOne({ userId, endTime: null });
-  if (!active) return null;
-  const member = await loadUserMember(userId);
-  const linkedTask = await loadTaskRef(active.linkedTaskId);
-  return toPublicSession(active, member, linkedTask);
+  const active = await Session.findOne({ userId, endTime: null }).lean();
+  return active ? present(active) : null;
 }
 
 export async function listRoomSessions(
+  userId: string,
   roomId: string,
   query: ListSessionsQuery,
 ): Promise<PublicSession[]> {
-  if (!mongoose.isValidObjectId(roomId)) throw notFound('room not found');
-
-  const filter: Record<string, unknown> = { roomId };
-  if (query.from || query.to) {
-    const range: Record<string, Date> = {};
-    if (query.from) range.$gte = new Date(query.from);
-    if (query.to) range.$lte = new Date(query.to);
-    filter.startTime = range;
-  }
-  if (query.userId) filter.userId = query.userId;
-  if (query.hasSummary !== undefined) {
-    filter.summary = query.hasSummary
-      ? { $ne: null, $exists: true }
-      : { $in: [null, ''] };
-  }
-
-  const limit = query.limit ?? 100;
-  // secondary sort on _id keeps ordering deterministic when two sessions share a
-  // start instant (happens when imported from timers that snap to the minute).
-  const sessions = await Session.find(filter).sort({ startTime: -1, _id: 1 }).limit(limit);
-  if (sessions.length === 0) return [];
-
-  const userIds = Array.from(new Set(sessions.map((s) => String(s.userId))));
-  const users = await User.find({ _id: { $in: userIds } })
-    .select('displayName avatarSeed')
+  await assertCan(userId, roomId, 'room.read');
+  const sessions = await Session.find({
+    roomId,
+    ...(query.userId ? { userId: query.userId } : {}),
+    ...(query.from || query.to
+      ? {
+          startTime: {
+            ...(query.from ? { $gte: new Date(query.from) } : {}),
+            ...(query.to ? { $lte: new Date(query.to) } : {}),
+          },
+        }
+      : {}),
+  })
+    .sort({ startTime: -1, _id: 1 })
+    .limit(query.limit)
     .lean();
-  const memberMap = new Map<string, PopulatedUser>(
-    users.map((u) => [String(u._id), u as unknown as PopulatedUser]),
-  );
+  return toPublicSessions(sessions);
+}
 
-  const taskIds = Array.from(
-    new Set(
-      sessions
-        .map((s) => (s.linkedTaskId ? String(s.linkedTaskId) : null))
-        .filter((v): v is string => Boolean(v)),
-    ),
-  );
-  const taskMap = await loadTaskRefMap(taskIds);
+export async function listSessionsForTask(
+  userId: string,
+  taskId: string,
+): Promise<PublicSession[]> {
+  const task = await Task.findById(toId(taskId, 'task')).select('roomId').lean();
+  if (!task) throw notFound('task not found');
+  await assertCan(userId, task.roomId, 'room.read');
+  const sessions = await Session.find({ linkedTaskId: task._id })
+    .sort({ startTime: -1, _id: 1 })
+    .limit(200)
+    .lean();
+  return toPublicSessions(sessions);
+}
 
-  return sessions.map((s) => {
-    const u = memberMap.get(String(s.userId));
-    const member = u ?? {
-      _id: s.userId as unknown as mongoose.Types.ObjectId,
-      displayName: 'unknown',
-      avatarSeed: '00000000',
-    };
-    const taskRef = s.linkedTaskId ? taskMap.get(String(s.linkedTaskId)) ?? null : null;
-    return toPublicSession(s, member, taskRef);
+async function checkTimes(
+  userId: string | Types.ObjectId,
+  start: Date,
+  end: Date,
+  except?: Types.ObjectId,
+): Promise<void> {
+  const length = end.getTime() - start.getTime();
+  if (length <= 0) throw badRequest('an entry has to end after it starts');
+  if (length > MAX_ENTRY_MS) throw badRequest('an entry cannot be longer than 24 hours');
+  if (end.getTime() > Date.now() + CLOCK_SLACK) throw badRequest('that is in the future');
+
+  const clash = await Session.findOne({
+    userId,
+    ...(except ? { _id: { $ne: except } } : {}),
+    startTime: { $lt: end },
+    $or: [{ endTime: { $gt: start } }, { endTime: null }],
+  })
+    .select('intent')
+    .lean();
+  if (clash) throw conflict(`that overlaps with "${clash.intent}"`);
+}
+
+export async function createEntry(
+  userId: string,
+  input: CreateEntryInput,
+): Promise<PublicSession> {
+  await assertCan(userId, input.roomId, 'time.track');
+  const room = await openRoom(input.roomId);
+  const startTime = new Date(input.startTime);
+  const endTime = new Date(input.endTime);
+  await checkTimes(userId, startTime, endTime);
+
+  const session = await Session.create({
+    userId,
+    roomId: input.roomId,
+    startTime,
+    endTime,
+    duration: endTime.getTime() - startTime.getTime(),
+    intent: input.intent,
+    summary: input.summary || null,
+    linkedTaskId: await taskIn(input.roomId, input.linkedTaskId),
+    billable: input.billable ?? true,
+    rate: room.hourlyRate ?? null,
+    source: 'manual',
   });
+  await SessionChange.create({
+    sessionId: session._id,
+    roomId: session.roomId,
+    by: userId,
+    kind: 'created',
+  });
+  void activityLog.record({
+    userId,
+    roomId: session.roomId,
+    type: 'session_added',
+    entityId: session._id,
+    metadata: { intent: session.intent, duration: session.duration },
+  });
+  announce(session);
+  return present(session);
 }
 
-interface StatsRange {
-  from?: Date;
-  to?: Date;
+// your own entries, or anyone's if you own the room.
+async function editable(userId: string, sessionId: string): Promise<SessionDoc> {
+  const session = await Session.findById(toId(sessionId, 'entry'));
+  if (!session) throw notFound('entry not found');
+  const role = await assertCan(userId, session.roomId, 'room.read');
+  const mine = String(session.userId) === userId;
+  if (!can(role, mine ? 'time.track' : 'time.edit_any')) {
+    throw forbidden('that entry belongs to someone else');
+  }
+  return session;
 }
 
-export async function getRoomSessionStats(
-  roomId: string,
-  range: StatsRange = {},
-): Promise<SessionStat[]> {
-  if (!mongoose.isValidObjectId(roomId)) throw notFound('room not found');
+const AUDITED = [
+  'intent',
+  'summary',
+  'linkedTaskId',
+  'billable',
+  'startTime',
+  'endTime',
+] as const satisfies ReadonlyArray<keyof ISession>;
 
-  const match: Record<string, unknown> = {
-    roomId: new mongoose.Types.ObjectId(roomId),
-    endTime: { $ne: null },
-    duration: { $ne: null },
-  };
-  if (range.from || range.to) {
-    const startRange: Record<string, Date> = {};
-    if (range.from) startRange.$gte = range.from;
-    if (range.to) startRange.$lte = range.to;
-    match.startTime = startRange;
+function snapshot(session: SessionDoc): Record<(typeof AUDITED)[number], unknown> {
+  const plain = JSON.parse(JSON.stringify(session.toObject())) as Record<string, unknown>;
+  return Object.fromEntries(AUDITED.map((f) => [f, plain[f] ?? null])) as ReturnType<
+    typeof snapshot
+  >;
+}
+
+export async function updateEntry(
+  userId: string,
+  sessionId: string,
+  input: UpdateEntryInput,
+): Promise<PublicSession> {
+  const session = await editable(userId, sessionId);
+  const before = snapshot(session);
+
+  if (input.intent !== undefined) session.intent = input.intent;
+  if (input.summary !== undefined) session.summary = input.summary || null;
+  if (input.billable !== undefined) session.billable = input.billable;
+  if (input.linkedTaskId !== undefined) {
+    session.linkedTaskId = await taskIn(session.roomId, input.linkedTaskId);
   }
 
-  const stats = await Session.aggregate<{
-    _id: string;
-    totalDuration: number;
-    sessionCount: number;
-  }>([
-    { $match: match },
-    {
-      $group: {
-        _id: { $dateToString: { format: '%Y-%m-%d', date: '$startTime' } },
-        totalDuration: { $sum: '$duration' },
-        sessionCount: { $sum: 1 },
-      },
-    },
-    { $sort: { _id: 1 } },
-  ]);
+  if (input.startTime || input.endTime) {
+    const running = session.endTime === null;
+    if (running && input.endTime) throw badRequest('stop the timer to set when it ended');
+    const start = input.startTime ? new Date(input.startTime) : session.startTime;
+    const end = input.endTime ? new Date(input.endTime) : (session.endTime ?? new Date());
+    await checkTimes(session.userId, start, end, session._id);
+    session.startTime = start;
+    if (!running) {
+      session.endTime = end;
+      session.duration = end.getTime() - start.getTime();
+    }
+  }
 
-  return stats.map((s) => ({
-    date: s._id,
-    totalDuration: s.totalDuration,
-    sessionCount: s.sessionCount,
+  const after = snapshot(session);
+  const changes = AUDITED.filter((f) => before[f] !== after[f]).map((field) => ({
+    field,
+    from: before[field],
+    to: after[field],
+  }));
+  if (changes.length === 0) return present(session);
+
+  session.editedAt = new Date();
+  await session.save();
+  await SessionChange.create({
+    sessionId: session._id,
+    roomId: session.roomId,
+    by: userId,
+    kind: 'edited',
+    changes,
+  });
+  void activityLog.record({
+    userId,
+    roomId: session.roomId,
+    type: 'session_edited',
+    entityId: session._id,
+    metadata: { intent: session.intent },
+  });
+  announce(session);
+  return present(session);
+}
+
+export async function deleteEntry(userId: string, sessionId: string): Promise<void> {
+  const session = await editable(userId, sessionId);
+  const last = snapshot(session);
+  await SessionChange.create({
+    sessionId: session._id,
+    roomId: session.roomId,
+    by: userId,
+    kind: 'deleted',
+    changes: AUDITED.map((field) => ({ field, from: last[field], to: null })),
+  });
+  await session.deleteOne();
+  void activityLog.record({
+    userId,
+    roomId: session.roomId,
+    type: 'session_deleted',
+    entityId: session._id,
+    metadata: { intent: session.intent, duration: session.duration },
+  });
+  announce(session);
+}
+
+export async function listChanges(userId: string, sessionId: string): Promise<PublicChange[]> {
+  const id = toId(sessionId, 'entry');
+  const session = await Session.findById(id).select('roomId').lean();
+  if (!session) throw notFound('entry not found');
+  await assertCan(userId, session.roomId, 'room.read');
+  const rows = await SessionChange.find({ sessionId: id }).sort({ createdAt: 1 }).limit(200).lean();
+  const person = await loadPeople(rows.map((r) => r.by));
+  return rows.map((r) => ({
+    id: String(r._id),
+    kind: r.kind,
+    by: person(r.by),
+    at: r.createdAt.toISOString(),
+    changes: r.changes,
   }));
 }
 
-// ask the ai layer for a draft summary of the user's active session. the caller
-// can pass the elapsed ms they've already computed on the client so the duration
-// label in the prompt matches what the user is staring at. falls back to a
-// deterministic single-sentence synthesis when the ai layer is disabled.
-export async function suggestActiveSessionSummary(
-  userId: string,
-  elapsedMsOverride?: number,
-): Promise<SuggestSessionSummaryResponse> {
-  const active = await Session.findOne({ userId, endTime: null });
-  if (!active) throw badRequest('no active session to summarise');
-
-  const linkedTask = await loadTaskRef(active.linkedTaskId);
-  const elapsedMs =
-    elapsedMsOverride ?? Math.max(0, Date.now() - active.startTime.getTime());
-
-  const durationLabel = formatElapsed(elapsedMs);
-  const fallback = buildFallbackSummary(active.intent, linkedTask?.title ?? null);
-
-  const result = await ai.suggestSessionSummary({
-    intent: active.intent,
-    linkedTaskTitle: linkedTask?.title ?? null,
-    durationLabel,
-    fallback,
-  });
-
-  return { suggestion: result.text, aiGenerated: result.aiGenerated };
+// everything the caller tracked in a run of days, across every room they're still in.
+export async function getTimesheet(userId: string, range: DayRange): Promise<TimesheetResponse> {
+  const { start, end } = instantsOf(range);
+  const sessions = await Session.find({ userId, startTime: { $gte: start, $lt: end } })
+    .sort({ startTime: 1, _id: 1 })
+    .limit(5000)
+    .lean();
+  const roomIds = [...new Set(sessions.map((s) => String(s.roomId)))];
+  const [entries, rooms] = await Promise.all([
+    toPublicSessions(sessions),
+    Room.find({ _id: { $in: roomIds } }).select('name').lean(),
+  ]);
+  const nameOf = new Map(rooms.map((r) => [String(r._id), r.name]));
+  return {
+    ...range,
+    entries: entries.map((e) => ({
+      ...e,
+      roomName: nameOf.get(e.roomId) ?? 'deleted room',
+      day: dayIn(range.tz, new Date(e.startTime)),
+    })),
+  };
 }
 
-function formatElapsed(ms: number): string {
-  const totalMinutes = Math.max(1, Math.round(ms / 60000));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours === 0) return `${minutes}m`;
-  if (minutes === 0) return `${hours}h`;
-  return `${hours}h ${minutes}m`;
-}
-
-// deterministic fallback used when ai is disabled or unreachable. keeps the
-// user productive without ever throwing. uses the intent verbatim so the user
-// sees "something reasonable" rather than a blank textarea.
-function buildFallbackSummary(intent: string, linkedTaskTitle: string | null): string {
-  const cleaned = intent.trim().replace(/[.!?]+$/, '');
-  if (linkedTaskTitle) {
-    return `worked on ${linkedTaskTitle}: ${cleaned}.`;
-  }
-  return `${cleaned}.`;
-}
-
-// exported for tests / future need
-export { toPublicSession };
+export const weekOf = (monday: string, tz: string): DayRange => ({
+  from: monday,
+  to: addDays(monday, 6),
+  tz,
+});
