@@ -52,11 +52,3 @@ export function instantsOf(range: DayRange): { start: Date; end: Date } {
   const next = new Date(Date.parse(range.to) + 86_400_000).toISOString().slice(0, 10);
   return { start: startOfDay(range.from, range.tz), end: startOfDay(next, range.tz) };
 }
-
-export function formatDuration(ms: number): string {
-  const total = Math.round(ms / 60_000);
-  const hours = Math.floor(total / 60);
-  const minutes = total % 60;
-  if (hours === 0) return `${minutes}m`;
-  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
-}

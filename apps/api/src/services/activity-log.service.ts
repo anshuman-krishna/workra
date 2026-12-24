@@ -2,13 +2,13 @@ import type { Types } from 'mongoose';
 import {
   ACTIVITY_CATEGORY,
   ACTIVITY_TYPES,
+  formatDuration,
   type ActivityCategory,
   type ActivityType,
   type ListActivityQuery,
   type PublicActivity,
 } from '@workra/shared';
 import { ActivityLog, type IActivityLog } from '../models/activity-log.model.js';
-import { formatDuration } from '../utils/dates.js';
 import { logger } from '../utils/logger.js';
 import { assertCan } from './access.js';
 import { loadPeople } from './people.js';

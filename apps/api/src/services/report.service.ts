@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import {
   can,
   daysBetween,
+  formatDuration,
   lineAmount,
   taxOn,
   type ReportBilling,
@@ -10,14 +11,13 @@ import {
   type ReportResponse,
   type ReportSession,
   type ReportTopTask,
-  type SharedReport,
 } from '@workra/shared';
 import type { IRoom } from '../models/room.model.js';
 import { Session, type ISession } from '../models/session.model.js';
 import { Task } from '../models/task.model.js';
 import { User } from '../models/user.model.js';
 import { badRequest } from '../utils/errors.js';
-import { dayIn, formatDuration, instantsOf } from '../utils/dates.js';
+import { dayIn, instantsOf } from '../utils/dates.js';
 import { assertCan, toId } from './access.js';
 import { listEvents } from './event.service.js';
 import { loadPeople } from './people.js';
@@ -173,40 +173,5 @@ export async function generateRoomReport(
     events,
     billing: priced && hasRate ? priced.billing : null,
     generatedAt: new Date().toISOString(),
-  };
-}
-
-export function toSharedReport(
-  report: ReportResponse,
-  options: { note?: string; includeAmounts: boolean },
-): SharedReport {
-  const billing = options.includeAmounts ? report.billing : null;
-  const { narrative, ...summary } = report.summary;
-  return {
-    roomName: report.room.name,
-    preparedBy: report.preparedBy,
-    range: report.range,
-    note: options.note ?? narrative,
-    summary,
-    sessions: report.sessions.map((s) => ({
-      day: s.day,
-      startTime: s.startTime,
-      endTime: s.endTime ?? s.startTime,
-      duration: s.duration ?? 0,
-      who: s.user.displayName,
-      intent: s.intent,
-      summary: s.summary,
-      task: s.linkedTask?.title ?? null,
-      // without amounts there is nothing to explain, and "not billed" would raise a question.
-      billable: billing ? s.billable : null,
-      rate: billing ? s.rate : null,
-      amount: billing ? s.amount : null,
-    })),
-    completedTasks: report.completedTasks.map((t) => ({
-      title: t.title,
-      completedAt: t.completedAt ?? report.generatedAt,
-    })),
-    billing,
-    generatedAt: report.generatedAt,
   };
 }

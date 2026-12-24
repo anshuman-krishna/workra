@@ -1,11 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { ReportQuery } from '@workra/shared';
+import { formatDuration, type ReportQuery } from '@workra/shared';
 import { env } from '../config/env.js';
 import { DraftUsage } from '../models/draft-usage.model.js';
 import { Session } from '../models/session.model.js';
 import { Task } from '../models/task.model.js';
 import { AppError, badRequest, tooMany } from '../utils/errors.js';
-import { formatDuration } from '../utils/dates.js';
 import { logger } from '../utils/logger.js';
 import { generateRoomReport } from './report.service.js';
 

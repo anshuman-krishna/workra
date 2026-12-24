@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import type { ReportResponse } from '@workra/shared';
+import { toSharedReport, type ReportResponse } from '@workra/shared';
 import { createApp } from '../../src/app.js';
 import { ReportShare } from '../../src/models/report-share.model.js';
 import { Session } from '../../src/models/session.model.js';
@@ -140,7 +140,7 @@ describe('exports', () => {
     for (let day = 1; day <= 28; day += 1) await add(day, 45);
     await Session.updateMany({}, { $set: { summary: 'long '.repeat(40) } });
     const doc = renderReportPdf(
-      reportService.toSharedReport(await report(), { note: '\u202e<b>hi</b>', includeAmounts: true }),
+      toSharedReport(await report(), { note: '\u202e<b>hi</b>', includeAmounts: true }),
     );
     const chunks: Buffer[] = [];
     for await (const chunk of doc) chunks.push(chunk as Buffer);

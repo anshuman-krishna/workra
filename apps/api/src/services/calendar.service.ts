@@ -6,13 +6,13 @@ import type {
   RoomCalendarResponse,
   TodayResponse,
 } from '@workra/shared';
-import { addDays, weekStart } from '@workra/shared';
+import { addDays, formatDuration, weekStart } from '@workra/shared';
 import { EventModel } from '../models/event.model.js';
 import { Membership } from '../models/membership.model.js';
 import { Room } from '../models/room.model.js';
 import { Session } from '../models/session.model.js';
 import { Task } from '../models/task.model.js';
-import { dayIn, formatDuration, instantsOf } from '../utils/dates.js';
+import { dayIn, instantsOf } from '../utils/dates.js';
 import { assertCan } from './access.js';
 import { listEvents } from './event.service.js';
 import { getTimesheet, weekOf } from './session.service.js';

@@ -1,8 +1,8 @@
 import { create, type Font } from 'fontkit';
 import PDFDocument from 'pdfkit';
-import { formatMoney, type SharedReport } from '@workra/shared';
+import { formatDuration, formatMoney, type SharedReport } from '@workra/shared';
 import { fonts } from '../fonts.js';
-import { dayIn, formatDuration } from '../utils/dates.js';
+import { dayIn } from '../utils/dates.js';
 
 const INK = '#1b2430';
 const FADED = '#5c6672';

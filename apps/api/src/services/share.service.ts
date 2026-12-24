@@ -1,5 +1,6 @@
 import {
   can,
+  toSharedReport,
   type CreateShareInput,
   type NewReportShare,
   type ReportShare as PublicShare,
@@ -11,7 +12,7 @@ import { notFound } from '../utils/errors.js';
 import { randomToken, sha256 } from '../utils/tokens.js';
 import { assertCan, toId } from './access.js';
 import * as activityLog from './activity-log.service.js';
-import { generateRoomReport, toSharedReport } from './report.service.js';
+import { generateRoomReport } from './report.service.js';
 
 function toPublicShare(share: IReportShare): PublicShare {
   return {

@@ -17,6 +17,7 @@ import {
   memberRoleSchema,
   reportPdfSchema,
   reportQuerySchema,
+  toSharedReport,
   updateRoomSchema,
 } from '@workra/shared';
 import { env } from '../config/env.js';
@@ -36,7 +37,7 @@ import * as events from '../services/event.service.js';
 import { reportCsv } from '../services/export.service.js';
 import * as files from '../services/file.service.js';
 import * as messages from '../services/message.service.js';
-import { generateRoomReport, toSharedReport } from '../services/report.service.js';
+import { generateRoomReport } from '../services/report.service.js';
 import * as rooms from '../services/room.service.js';
 import { listRoomSessions } from '../services/session.service.js';
 import * as shares from '../services/share.service.js';

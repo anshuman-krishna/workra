@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, dayRange, daysBetween, joinRoomSchema, timeZone, weekStart } from '../src/index.ts';
+import {
+  addDays,
+  dayRange,
+  daysBetween,
+  formatDuration,
+  joinRoomSchema,
+  timeZone,
+  weekStart,
+} from '../src/index.ts';
 
 describe('calendar days', () => {
   it('counts both ends of a range', () => {
@@ -40,5 +48,13 @@ describe('invite codes', () => {
 
   it('refuses the old six character codes', () => {
     expect(joinRoomSchema.safeParse({ code: 'ABC234' }).success).toBe(false);
+  });
+});
+
+describe('durations', () => {
+  it('read like a person wrote them', () => {
+    expect([0, 59, 60, 61, 135].map((m) => formatDuration(m * 60_000))).toEqual([
+      '0m', '59m', '1h', '1h 1m', '2h 15m',
+    ]);
   });
 });
