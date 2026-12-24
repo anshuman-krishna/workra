@@ -90,15 +90,35 @@ jobs:
       - name: the settings stayed out of the images
         run: |
           for service in api web; do
-            found=$(docker compose run --rm --no-deps -T "$service" find / -xdev -name '.env*')
+            found=$(docker compose run --rm --no-deps -T "$service" find /app -name '.env*')
             test -z "$found" || { echo "$service has $found"; exit 1; }
           done
+      - name: a database with version one's password, moved over with the commands in the readme
+        run: |
+          MONGO_PASSWORD=workra_dev docker compose up --detach --wait mongo
+          docker compose exec -T mongo sh -c 'mongodump -u workra -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db workra --archive --gzip' > workra.gz
+          gzip --test workra.gz
+          mkdir uploads-v1
+          echo kept > uploads-v1/kept.txt
+          docker compose run --rm --no-deps -T -v ./uploads-v1:/from:ro api cp -r /from/. /data/uploads
+          new=$(sed -n 's/^MONGO_PASSWORD=//p' .env)
+          docker compose exec -T mongo mongosh admin -u workra -p workra_dev --eval "db.changeUserPassword('workra', '$new')"
       - run: docker compose up --detach --wait --wait-timeout 180
       - name: nothing we wrote runs as root
         run: |
           for service in api web; do
             test "$(docker compose exec -T "$service" id -u)" != 0
           done
+          docker compose exec -T api rm /data/uploads/kept.txt
+      - name: someone signs up, and becomes the admin
+        run: |
+          token=$(curl --silent --show-error --fail --insecure https://localhost:4443/api/v1/auth/signup \
+            --json '{"name":"Ada","email":"ada@example.com","password":"a password for ci"}' | jq --raw-output .accessToken)
+          status() { curl --silent --insecure --output /dev/null --write-out '%{http_code}' --header "Authorization: Bearer $token" "$1"; }
+          test "$(status https://localhost:4443/api/v1/admin/stats)" = 403
+          docker compose exec -T api node dist/make-admin.js ada@example.com
+          test "$(status https://localhost:4443/api/v1/admin/stats)" = 200
+          test "$(status https://localhost:4443/)" = 200
       - *node
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium

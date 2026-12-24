@@ -63,6 +63,8 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: workra
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?put one in .env}
+      # where mongosh keeps its history. it would be the data folder otherwise.
+      HOME: /tmp
     volumes:
       - mongo-data:/data/db
     networks: [back]
