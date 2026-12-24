@@ -126,7 +126,7 @@ function Row({ task, onOpen }: { task: PublicTask; onOpen: () => void }) {
     >
       <input
         type="checkbox"
-        checked={done}
+        checked={toggle.isPending ? !done : done}
         disabled={!may('tasks.write') || toggle.isPending}
         onChange={() => toggle.mutate()}
         aria-label={`${task.title}, done`}

@@ -195,7 +195,7 @@ describe('tasks', () => {
     expect(tasks).toHaveLength(2);
   });
 
-  it('update task status through valid transitions', async () => {
+  it('a task moves through its states and remembers when it was finished', async () => {
     const task = await taskService.createTask(userId, roomId, {
       title: 'transition test',
       status: 'todo',
@@ -213,15 +213,16 @@ describe('tasks', () => {
     expect(done.completedAt).toBeTruthy();
   });
 
-  it('reject invalid task transition', async () => {
-    const task = await taskService.createTask(userId, roomId, {
-      title: 'bad transition',
-      status: 'todo',
-    });
+  it('a task can be ticked off without starting it first, and put back', async () => {
+    const task = await taskService.createTask(userId, roomId, { title: 'a quick one' });
 
-    await expect(
-      taskService.updateTask(userId, task.id, { status: 'done' }),
-    ).rejects.toThrow('cannot move task');
+    const done = await taskService.updateTask(userId, task.id, { status: 'done' });
+    expect(done.status).toBe('done');
+    expect(done.completedAt).toBeTruthy();
+
+    const again = await taskService.updateTask(userId, task.id, { status: 'todo' });
+    expect(again.status).toBe('todo');
+    expect(again.completedAt).toBeNull();
   });
 
   it('delete task', async () => {

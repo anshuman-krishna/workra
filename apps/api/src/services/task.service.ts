@@ -3,7 +3,6 @@ import type {
   CreateTaskInput,
   ListTasksQuery,
   PublicTask,
-  TaskStatus,
   UpdateTaskInput,
 } from '@workra/shared';
 import { Membership } from '../models/membership.model.js';
@@ -14,12 +13,6 @@ import { badRequest, notFound } from '../utils/errors.js';
 import { assertCan, toId } from './access.js';
 import * as activityLog from './activity-log.service.js';
 import { loadPeople } from './people.js';
-
-const NEXT: Record<TaskStatus, TaskStatus> = {
-  todo: 'in_progress',
-  in_progress: 'done',
-  done: 'in_progress',
-};
 
 export async function toPublicTasks(tasks: ITask[]): Promise<PublicTask[]> {
   const person = await loadPeople(tasks.map((t) => t.assignedTo));
@@ -111,9 +104,6 @@ export async function updateTask(
 
   const from = task.status;
   const to = input.status ?? from;
-  if (to !== from && NEXT[from] !== to) {
-    throw badRequest(`cannot move task from ${from} to ${to}`);
-  }
   if (to !== from) {
     task.status = to;
     task.completedAt = to === 'done' ? new Date() : null;
