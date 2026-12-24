@@ -5,7 +5,6 @@ import {
   createTaskSchema,
   TASK_STATUSES,
   taskStatusSchema,
-  type PublicSession,
   type PublicTask,
   type TaskStatus,
 } from '@workra/shared';
@@ -28,7 +27,7 @@ import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { dayOf, formatDuration, relativeDay, shortDay, today } from '@/lib/format';
 import { useRefetchAll } from '@/lib/hooks';
-import { membersQuery, tasksQuery, timerQuery, useAction } from '@/lib/queries';
+import { membersQuery, tasksQuery, taskTimeQuery, timerQuery, useAction } from '@/lib/queries';
 import { useRoom } from '@/lib/room';
 
 const LABEL: Record<TaskStatus, string> = { in_progress: 'doing', todo: 'to do', done: 'done' };
@@ -180,11 +179,6 @@ function TaskDialog({ task, onClose }: { task: PublicTask; onClose: () => void }
   const { room, may } = useRoom();
   const refetchAll = useRefetchAll();
   const { data: members } = useQuery(membersQuery(room.id));
-  const spent = useQuery({
-    queryKey: ['room', room.id, 'task-time', task.id],
-    queryFn: async () =>
-      (await api<{ sessions: PublicSession[] }>('GET', `/tasks/${task.id}/sessions`)).sessions,
-  });
   const form = useForm(taskForm, async (v) => {
     await api('PATCH', `/tasks/${task.id}`, {
       ...v,
@@ -196,7 +190,6 @@ function TaskDialog({ task, onClose }: { task: PublicTask; onClose: () => void }
     onClose();
   });
   const remove = useAction(() => api('DELETE', `/tasks/${task.id}`), { done: onClose });
-  const total = (spent.data ?? []).reduce((ms, s) => ms + (s.duration ?? 0), 0);
 
   return (
     <Dialog title="task" onClose={onClose}>
@@ -246,9 +239,6 @@ function TaskDialog({ task, onClose }: { task: PublicTask; onClose: () => void }
               error={form.errors.dueDate}
             />
           </div>
-          <p className="figures text-faded">
-            {total > 0 ? `${formatDuration(total)} logged on this so far.` : 'no time logged on this.'}
-          </p>
           {may('tasks.write') && (
             <div className="flex items-center justify-between gap-4 pt-2">
               <Button type="submit" look="solid" disabled={form.busy}>
@@ -261,6 +251,53 @@ function TaskDialog({ task, onClose }: { task: PublicTask; onClose: () => void }
           )}
         </fieldset>
       </form>
+      <TaskTime task={task} />
     </Dialog>
+  );
+}
+
+const NEWEST = 8;
+
+function TaskTime({ task }: { task: PublicTask }) {
+  const { room } = useRoom();
+  const { data } = useQuery(taskTimeQuery(room.id, task.id));
+  if (!data) return null;
+  const older = data.length - NEWEST;
+  return (
+    <div className="mt-7">
+      <h3 className="border-b border-rule pb-1">time on this</h3>
+      {data.length === 0 ? (
+        <p className="py-3 text-faded">none yet.</p>
+      ) : (
+        <table className="figures w-full text-sm">
+          <tbody>
+            {data.slice(0, NEWEST).map((s) => (
+              <tr key={s.id} className="border-b border-rule align-baseline">
+                <td className="w-16 py-2 text-faded">{shortDay(dayOf(s.startTime))}</td>
+                <td className="py-2 pr-3">
+                  {s.intent === task.title ? s.user.displayName : `${s.user.displayName}, ${s.intent}`}
+                </td>
+                <td className="whitespace-nowrap py-2 text-right">
+                  {s.duration === null ? 'running' : formatDuration(s.duration)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="total font-semibold">
+              <th scope="row" colSpan={2} className="py-2 text-left font-semibold">
+                total
+                {older > 0 && (
+                  <span className="ml-2 font-normal text-faded">with {older} older ones</span>
+                )}
+              </th>
+              <td className="py-2 text-right">
+                {formatDuration(data.reduce((ms, s) => ms + (s.duration ?? 0), 0))}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      )}
+    </div>
   );
 }

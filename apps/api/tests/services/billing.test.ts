@@ -135,6 +135,8 @@ describe('a report about one person', () => {
     });
     const shared = await shareService.openShare(url.split('/r/')[1]);
     expect(shared).toMatchObject({ person: 'Marta', sessions: [{ who: 'Marta' }] });
+    const links = await shareService.listShares(owner.id, roomId);
+    expect(links).toMatchObject([{ person: 'Marta', from: april.from }]);
 
     const everyone = await reportService.generateRoomReport(owner.id, roomId, april);
     expect(everyone.person).toBeNull();

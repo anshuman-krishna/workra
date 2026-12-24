@@ -3,7 +3,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { createEventSchema, EVENT_TYPES, type PublicEvent } from '@workra/shared';
 import clsx from 'clsx';
+import Link from 'next/link';
 import { useState } from 'react';
+import { EntryList } from '@/components/entry-list';
 import {
   Button,
   ConfirmButton,
@@ -19,10 +21,10 @@ import {
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useForm } from '@/lib/form';
-import { formatDuration, longDay, monthName, plural, today } from '@/lib/format';
+import { dayOf, formatDuration, longDay, longMonth, monthName, plural, today } from '@/lib/format';
 import { HEAT, heatLevel, monthEnd, monthWeeks, nextMonth, previousMonth } from '@/lib/heat';
 import { useRefetchAll } from '@/lib/hooks';
-import { roomCalendarQuery, useAction } from '@/lib/queries';
+import { daySessionsQuery, roomCalendarQuery, tasksQuery, useAction } from '@/lib/queries';
 import { useRoom } from '@/lib/room';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -40,6 +42,9 @@ export default function RoomCalendarPage() {
     placeholderData: (old) => old,
   });
   const end = monthEnd(month);
+  const inMonth = query.data?.days.filter((d) => d.date >= month && d.date <= end) ?? [];
+  const add = (of: 'totalDuration' | 'sessionCount' | 'completedTaskCount') =>
+    inMonth.reduce((sum, d) => sum + d[of], 0);
 
   function show(first: string) {
     setMonth(first);
@@ -48,9 +53,17 @@ export default function RoomCalendarPage() {
 
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <h2 className="mr-auto text-2xl">{monthName(month).toLowerCase()}</h2>
+      <div className="mb-6 flex flex-wrap items-end gap-3">
+        <div className="mr-auto max-sm:w-full">
+          <h2 className="text-2xl">{monthName(month).toLowerCase()}</h2>
+          <p className="figures mt-1 text-faded">
+            {inMonth.length === 0
+              ? 'no work in it.'
+              : `${formatDuration(add('totalDuration'))} in ${plural(add('sessionCount'), 'session')}, ${plural(add('completedTaskCount'), 'task')} finished.`}
+          </p>
+        </div>
         <Button onClick={() => show(previousMonth(month))}>earlier</Button>
+        <Button onClick={() => show(`${now.slice(0, 7)}-01`)}>today</Button>
         <Button onClick={() => show(nextMonth(month))}>later</Button>
         {may('events.write') && <Button onClick={() => setAdding(true)}>add a date</Button>}
       </div>
@@ -58,7 +71,6 @@ export default function RoomCalendarPage() {
         {({ days, events }) => {
           const byDate = new Map(days.map((d) => [d.date, d]));
           const most = Math.max(...days.map((d) => d.totalDuration), 1);
-          const day = byDate.get(picked);
           const eventsOn = (date: string) => events.filter((e) => e.date.slice(0, 10) === date);
           return (
             <div className="grid gap-x-14 gap-y-10 lg:grid-cols-[1fr_20rem]">
@@ -86,36 +98,30 @@ export default function RoomCalendarPage() {
                               type="button"
                               onClick={() => setPicked(date)}
                               aria-pressed={date === picked}
-                              aria-label={[
-                                longDay(date),
-                                ms > 0 && formatDuration(ms),
-                                ...here.map((e) => e.title),
-                              ]
-                                .filter(Boolean)
-                                .join(', ')}
                               className={clsx(
                                 'flex h-full w-full flex-col overflow-hidden p-1.5 text-left hover:bg-shade',
-                                outside && 'opacity-40',
+                                outside && 'bg-shade text-faded',
                                 date === picked && 'outline outline-2 -outline-offset-2 outline-ink',
                               )}
                             >
                               <span className="flex w-full items-center justify-between text-sm">
                                 <span className={clsx('figures', date === now && 'marked font-medium')}>
                                   {Number(date.slice(8))}
+                                  <span className="sr-only"> {longMonth(date)} </span>
                                 </span>
                                 {ms > 0 && (
                                   <span className="figures flex items-center gap-1.5 text-faded">
-                                    <span className="max-sm:hidden">{formatDuration(ms)}</span>
+                                    <span className="max-sm:sr-only">{formatDuration(ms)}</span>
                                     <span className={clsx('size-3', HEAT[heatLevel(ms, most)])} />
                                   </span>
                                 )}
                               </span>
                               {here.map((e) => (
-                                <span
-                                  key={e.id}
-                                  className="mt-1 line-clamp-2 text-[0.75rem] leading-4 max-sm:line-clamp-1"
-                                >
-                                  {e.title}
+                                // a phone has room for a mark. the title is in the day below.
+                                <span key={e.id} className="mt-1 w-full max-sm:h-1.5 max-sm:bg-ink">
+                                  <span className="line-clamp-2 text-[0.75rem] leading-4 max-sm:sr-only">
+                                    {e.title}
+                                  </span>
                                 </span>
                               ))}
                             </button>
@@ -134,18 +140,8 @@ export default function RoomCalendarPage() {
                     mayDelete={may(e.createdBy.id === me ? 'events.write' : 'events.delete_any')}
                   />
                 ))}
-                {day ? (
-                  <p className="figures py-4">
-                    {[
-                      day.sessionCount > 0 &&
-                        `${formatDuration(day.totalDuration)} in ${plural(day.sessionCount, 'session')}`,
-                      day.completedTaskCount > 0 &&
-                        `${plural(day.completedTaskCount, 'task')} finished`,
-                    ]
-                      .filter(Boolean)
-                      .join(', ')}
-                    .
-                  </p>
+                {byDate.has(picked) ? (
+                  <DayWork roomId={room.id} day={picked} />
                 ) : (
                   eventsOn(picked).length === 0 && <Empty>nothing here.</Empty>
                 )}
@@ -155,6 +151,27 @@ export default function RoomCalendarPage() {
         }}
       </Loaded>
       {adding && <AddDate roomId={room.id} day={picked} onClose={() => setAdding(false)} />}
+    </>
+  );
+}
+
+// what was worked on and finished that day.
+function DayWork({ roomId, day }: { roomId: string; day: string }) {
+  const { room } = useRoom();
+  const { data: entries = [] } = useQuery(daySessionsQuery(roomId, day));
+  const { data: tasks = [] } = useQuery(tasksQuery(roomId));
+  const finished = tasks.filter((t) => t.completedAt && dayOf(t.completedAt) === day);
+  return (
+    <>
+      <EntryList entries={entries} showPerson={room.memberCount > 1} narrow />
+      {finished.map((t) => (
+        <p key={t.id} className="border-b border-rule py-3">
+          <Link href={`/rooms/${roomId}/tasks#task-${t.id}`} className="hover:underline">
+            {t.title}
+          </Link>
+          <span className="block text-sm text-faded">finished</span>
+        </p>
+      ))}
     </>
   );
 }

@@ -8,14 +8,22 @@ import {
   toSharedReport,
   type NewReportShare,
   type ReportResponse,
+  type ReportTopTask,
 } from '@workra/shared';
 import { useState } from 'react';
 import { Statement } from '@/components/statement';
 import { Button, CopyButton, Dialog, Input, Loaded, Section, Select, TextArea } from '@/components/ui';
 import { api, download, query as params } from '@/lib/api';
-import { dayOf, fullDay, plural, relativeDay, shortDay, today, zone } from '@/lib/format';
+import { dayOf, formatDuration, fullDay, plural, relativeDay, shortDay, today, zone } from '@/lib/format';
 import { monthEnd, previousMonth } from '@/lib/heat';
-import { draftText, meQuery, reportQuery, sharesQuery, useAction } from '@/lib/queries';
+import {
+  draftText,
+  hoursQuery,
+  meQuery,
+  reportQuery,
+  sharesQuery,
+  useAction,
+} from '@/lib/queries';
 import { useRoom } from '@/lib/room';
 
 export default function ReportPage() {
@@ -23,9 +31,14 @@ export default function ReportPage() {
   const now = today();
   const thisMonth = `${now.slice(0, 7)}-01`;
   const [range, setRange] = useState({ from: thisMonth, to: now });
+  const [who, setWho] = useState('');
+  const { data: hours = [] } = useQuery(hoursQuery(room.id));
   const days = daysBetween(range.from, range.to);
   const valid = days >= 1 && days <= MAX_REPORT_DAYS;
-  const query = useQuery({ ...reportQuery(room.id, range.from, range.to), enabled: valid });
+  const query = useQuery({
+    ...reportQuery(room.id, range.from, range.to, who || undefined),
+    enabled: valid,
+  });
 
   const presets = [
     ['this month', { from: thisMonth, to: now }],
@@ -50,6 +63,16 @@ export default function ReportPage() {
           min={range.from}
           onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })}
         />
+        {hours.length > 1 && (
+          <Select label="whose time" value={who} onChange={(e) => setWho(e.target.value)} wrap="w-44">
+            <option value="">everybody&apos;s</option>
+            {hours.map(({ user }) => (
+              <option key={user.id} value={user.id}>
+                {user.displayName}
+              </option>
+            ))}
+          </Select>
+        )}
         <div className="flex h-10 items-center gap-4 sm:ml-3">
           {presets.map(([label, preset]) => (
             <Button key={label} look="text" onClick={() => setRange(preset)}>
@@ -60,7 +83,7 @@ export default function ReportPage() {
       </div>
       {valid ? (
         <Loaded query={query}>
-          {(report) => <Report key={`${range.from} ${range.to}`} report={report} />}
+          {(report) => <Report key={`${range.from} ${range.to} ${who}`} report={report} />}
         </Loaded>
       ) : (
         <p role="alert" className="text-bad">
@@ -75,7 +98,7 @@ function Report({ report }: { report: ReportResponse }) {
   const { room } = useRoom();
   const { data: me } = useQuery(meQuery);
   const { from, to } = report.range;
-  const range = { from, to, tz: zone() };
+  const range = { from, to, tz: zone(), userId: report.person?.id };
   // until it's edited, the paragraph follows the numbers.
   const [edited, setEdited] = useState<string>();
   const note = edited ?? report.summary.narrative;
@@ -91,7 +114,7 @@ function Report({ report }: { report: ReportResponse }) {
 
   return (
     <div className="grid items-start gap-x-10 gap-y-10 lg:grid-cols-[1fr_18rem]">
-      <div className="space-y-6 lg:sticky lg:top-20 lg:order-last">
+      <div className="space-y-6 lg:order-last">
         <div className="flex flex-wrap gap-3">
           <Button look="solid" onClick={() => pdf.mutate()} disabled={pdf.isPending}>
             download pdf
@@ -134,12 +157,14 @@ function Report({ report }: { report: ReportResponse }) {
             <p className="text-sm text-faded">set a rate in settings to get amounts.</p>
           )
         )}
+        {report.topTasks.length > 0 && <ByTask tasks={report.topTasks} />}
         {room.role === 'owner' && <Shares />}
       </div>
       <Statement report={toSharedReport(report, { note, includeAmounts })} />
       {sharing && (
         <ShareDialog
           range={range}
+          person={report.person?.displayName}
           note={note}
           hasAmounts={report.billing !== null}
           onClose={() => setSharing(false)}
@@ -149,13 +174,33 @@ function Report({ report }: { report: ReportResponse }) {
   );
 }
 
+// for whoever prices the next job. it stays off the statement.
+const ByTask = ({ tasks }: { tasks: ReportTopTask[] }) => (
+  <Section title="by task">
+    <table className="figures w-full">
+      <tbody>
+        {tasks.map((t) => (
+          <tr key={t.taskId} className="border-b border-rule align-baseline">
+            <th scope="row" className="py-2.5 pr-3 text-left font-normal">
+              {t.title}
+            </th>
+            <td className="whitespace-nowrap py-2.5 text-right">{formatDuration(t.totalDuration)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Section>
+);
+
 function ShareDialog({
   range,
+  person,
   note,
   hasAmounts,
   onClose,
 }: {
-  range: { from: string; to: string; tz: string };
+  range: { from: string; to: string; tz: string; userId?: string };
+  person?: string;
   note: string;
   hasAmounts: boolean;
   onClose: () => void;
@@ -198,8 +243,8 @@ function ShareDialog({
           }}
         >
           <p>
-            a copy of the report as it stands, {shortDay(range.from)} to {shortDay(range.to)}. later
-            changes to the entries do not reach it.
+            a copy of the report as it stands, {shortDay(range.from)} to {shortDay(range.to)}
+            {person && `, only the time of ${person}`}. later changes to the entries do not reach it.
           </p>
           <Select label="works for" value={days} onChange={(e) => setDays(e.target.value)}>
             <option value="7">a week</option>
@@ -241,6 +286,7 @@ function Shares() {
             <div className="flex justify-between gap-4">
               <span>
                 {shortDay(s.from)} to {shortDay(s.to)}
+                {s.person && `, ${s.person}`}
               </span>
               <Button look="text" onClick={() => revoke.mutate(s.id)}>
                 turn off
