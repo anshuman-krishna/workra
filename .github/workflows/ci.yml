@@ -93,6 +93,15 @@ jobs:
             found=$(docker compose run --rm --no-deps -T "$service" find /app -name '.env*')
             test -z "$found" || { echo "$service has $found"; exit 1; }
           done
+      - name: a database volume the way version one made them
+        timeout-minutes: 2
+        run: |
+          docker run --detach --name v1 --hostname v1 --volume workra_mongo-data:/data/db \
+            --env MONGO_INITDB_ROOT_USERNAME=workra --env MONGO_INITDB_ROOT_PASSWORD=workra_dev mongo:7
+          until docker exec v1 mongosh 'mongodb://workra:workra_dev@v1/workra?authSource=admin' \
+            --eval "db.rooms.insertOne({ name: 'from before', inviteCode: 'ABC234' })"; do sleep 1; done
+          docker stop v1
+          docker rm v1
       - name: bring the uploads along and start with version one's database password
         run: |
           mkdir uploads-v1
@@ -107,13 +116,19 @@ jobs:
           docker compose exec -T mongo mongosh admin -u workra -p workra_dev --eval "db.changeUserPassword('workra', '$new')"
           sed -i "s/^MONGO_PASSWORD=.*/MONGO_PASSWORD=$new/" .env
           docker compose up --detach --wait --wait-timeout 180
+      - name: the old room is there, without its code
+        run: |
+          found=$(docker compose exec -T mongo mongosh \
+            "mongodb://workra:$(sed -n 's/^MONGO_PASSWORD=//p' .env)@mongo/workra?authSource=admin" --quiet \
+            --eval "db.rooms.countDocuments({ name: 'from before', inviteCode: { \$exists: false } })")
+          test "$found" = 1
       - name: nothing we wrote runs as root
         run: |
           for service in api web; do
             test "$(docker compose exec -T "$service" id -u)" != 0
           done
           docker compose exec -T api rm /data/uploads/kept.txt
-      - name: someone signs up, and becomes the admin
+      - name: someone signs up, becomes the admin and forgets her password
         run: |
           token=$(curl --silent --show-error --fail --insecure https://localhost:4443/api/v1/auth/signup \
             --json '{"name":"Ada","email":"ada@example.com","password":"a password for ci"}' | jq --raw-output .accessToken)
@@ -121,6 +136,8 @@ jobs:
           test "$(status https://localhost:4443/api/v1/admin/stats)" = 403
           docker compose exec -T api node dist/make-admin.js ada@example.com
           test "$(status https://localhost:4443/api/v1/admin/stats)" = 200
+          docker compose exec -T api node dist/new-password.js ada@example.com
+          test "$(status https://localhost:4443/api/v1/admin/stats)" = 401
           test "$(status https://localhost:4443/)" = 200
       - *node
       - run: npm ci
