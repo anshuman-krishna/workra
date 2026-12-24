@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import mongoose from 'mongoose';
-import { setupTestDb, teardownTestDb, clearCollections } from '../setup.js';
+import { useDatabase } from '../setup.js';
 import * as authService from '../../src/services/auth.service.js';
 import * as roomService from '../../src/services/room.service.js';
 import * as taskService from '../../src/services/task.service.js';
@@ -8,17 +8,7 @@ import * as reportService from '../../src/services/report.service.js';
 import { Session } from '../../src/models/session.model.js';
 import { Task } from '../../src/models/task.model.js';
 
-beforeAll(async () => {
-  await setupTestDb();
-});
-
-afterAll(async () => {
-  await teardownTestDb();
-});
-
-beforeEach(async () => {
-  await clearCollections();
-});
+useDatabase();
 
 async function newUserAndRoom() {
   const auth = await authService.signup({
