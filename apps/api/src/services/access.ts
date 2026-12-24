@@ -1,7 +1,8 @@
 import { Types } from 'mongoose';
-import { can, type Permission, type RoomRole } from '@workra/shared';
+import { can, ROOM_ROLES, type Permission, type RoomRole } from '@workra/shared';
 import { Membership } from '../models/membership.model.js';
 import { Room } from '../models/room.model.js';
+import { Session } from '../models/session.model.js';
 import { badRequest, forbidden, notFound } from '../utils/errors.js';
 
 // ids arrive in urls. a malformed one is simply something that doesn't exist.
@@ -28,4 +29,15 @@ export async function assertCan(
     if (archived) throw badRequest('this room is archived');
   }
   return membership.role;
+}
+
+const timekeepers = ROOM_ROLES.filter((role) => can(role, 'time.track'));
+
+// whether someone has a timesheet at all: a room they work in, archived or not, or time from
+// before. a client has neither.
+export async function keepsTime(userId: string): Promise<boolean> {
+  return Boolean(
+    (await Membership.exists({ userId, role: { $in: timekeepers } })) ??
+      (await Session.exists({ userId })),
+  );
 }

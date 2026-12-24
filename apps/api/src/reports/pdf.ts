@@ -1,6 +1,6 @@
 import { create, type Font } from 'fontkit';
 import PDFDocument from 'pdfkit';
-import { formatDuration, formatMoney, type SharedReport } from '@workra/shared';
+import { formatDuration, formatMoney, fullDay, shortDay, type SharedReport } from '@workra/shared';
 import { fonts } from '../fonts.js';
 import { dayIn } from '../utils/dates.js';
 
@@ -24,15 +24,6 @@ function covers(face: Face, text: string): boolean {
   });
 }
 
-const dayFormat = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'UTC',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
-const prettyDay = (day: string) => dayFormat.format(new Date(day));
-const shortDay = (day: string) => prettyDay(day).replace(/ \d+$/, '');
-
 function clock(at: string, tz: string): string {
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: tz,
@@ -55,7 +46,7 @@ export function renderReportPdf(report: SharedReport): PDFKit.PDFDocument {
     margins: { top: MARGIN, bottom: 64, left: MARGIN, right: MARGIN },
     bufferPages: true,
     info: {
-      Title: `${report.roomName}, ${prettyDay(report.range.from)} to ${prettyDay(report.range.to)}`,
+      Title: `${report.roomName}, ${fullDay(report.range.from)} to ${fullDay(report.range.to)}`,
       Author: report.preparedBy,
     },
   });
@@ -102,7 +93,13 @@ export function renderReportPdf(report: SharedReport): PDFKit.PDFDocument {
     'body',
     10.5,
     FADED,
-    `${prettyDay(report.range.from)} to ${prettyDay(report.range.to)}, prepared by ${report.preparedBy}`,
+    [
+      `${fullDay(report.range.from)} to ${fullDay(report.range.to)}`,
+      report.person && `only the time of ${report.person}`,
+      `prepared by ${report.preparedBy}`,
+    ]
+      .filter(Boolean)
+      .join(', '),
     full,
     doc.y + 4,
   );

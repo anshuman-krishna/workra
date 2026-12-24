@@ -2,9 +2,11 @@ import { Types } from 'mongoose';
 import {
   MAX_ENTRY_MS,
   addDays,
+  can,
   type CreateEntryInput,
   type DayRange,
   type ListSessionsQuery,
+  type PersonHours,
   type PublicMember,
   type PublicSession,
   type SessionChange as PublicChange,
@@ -13,6 +15,7 @@ import {
   type TimesheetResponse,
   type UpdateEntryInput,
 } from '@workra/shared';
+import { Membership } from '../models/membership.model.js';
 import { Room } from '../models/room.model.js';
 import { Session, type ISession, type SessionDoc } from '../models/session.model.js';
 import { SessionChange } from '../models/session-change.model.js';
@@ -31,6 +34,7 @@ function toPublicSession(
   session: ISession,
   user: PublicMember,
   linkedTask: TaskRef | null,
+  showBillable: boolean,
 ): PublicSession {
   return {
     id: String(session._id),
@@ -42,14 +46,19 @@ function toPublicSession(
     intent: session.intent,
     summary: session.summary ?? null,
     linkedTask,
-    billable: session.billable ?? true,
+    billable: showBillable ? (session.billable ?? true) : null,
     source: session.source ?? 'timer',
     editedAt: session.editedAt?.toISOString() ?? null,
     createdAt: session.createdAt.toISOString(),
   };
 }
 
-export async function toPublicSessions(sessions: ISession[]): Promise<PublicSession[]> {
+// the second argument has no default on purpose: whoever sends entries out has to say who is
+// reading them.
+export async function toPublicSessions(
+  sessions: ISession[],
+  showBillable: (session: ISession) => boolean,
+): Promise<PublicSession[]> {
   const taskIds = [...new Set(sessions.flatMap((s) => (s.linkedTaskId ? [s.linkedTaskId] : [])))];
   const [person, tasks] = await Promise.all([
     loadPeople(sessions.map((s) => s.userId)),
@@ -62,11 +71,17 @@ export async function toPublicSessions(sessions: ISession[]): Promise<PublicSess
     ]),
   );
   return sessions.map((s) =>
-    toPublicSession(s, person(s.userId), taskById.get(String(s.linkedTaskId)) ?? null),
+    toPublicSession(
+      s,
+      person(s.userId),
+      taskById.get(String(s.linkedTaskId)) ?? null,
+      showBillable(s),
+    ),
   );
 }
 
-const present = async (session: ISession) => (await toPublicSessions([session]))[0];
+// for answers to people who just changed the entry, or whose timer it is.
+const present = async (session: ISession) => (await toPublicSessions([session], () => true))[0];
 
 function announce(session: ISession): void {
   tellRoom(session.roomId, 'sessions');
@@ -171,7 +186,7 @@ export async function listRoomSessions(
   roomId: string,
   query: ListSessionsQuery,
 ): Promise<PublicSession[]> {
-  await assertCan(userId, roomId, 'room.read');
+  const role = await assertCan(userId, roomId, 'room.read');
   const sessions = await Session.find({
     roomId,
     ...(query.userId ? { userId: query.userId } : {}),
@@ -187,7 +202,7 @@ export async function listRoomSessions(
     .sort({ startTime: -1, _id: 1 })
     .limit(query.limit)
     .lean();
-  return toPublicSessions(sessions);
+  return toPublicSessions(sessions, () => can(role, 'billable.read'));
 }
 
 export async function listSessionsForTask(
@@ -196,12 +211,12 @@ export async function listSessionsForTask(
 ): Promise<PublicSession[]> {
   const task = await Task.findById(toId(taskId, 'task')).select('roomId').lean();
   if (!task) throw notFound('task not found');
-  await assertCan(userId, task.roomId, 'room.read');
+  const role = await assertCan(userId, task.roomId, 'room.read');
   const sessions = await Session.find({ linkedTaskId: task._id })
     .sort({ startTime: -1, _id: 1 })
     .limit(200)
     .lean();
-  return toPublicSessions(sessions);
+  return toPublicSessions(sessions, () => can(role, 'billable.read'));
 }
 
 async function checkTimes(
@@ -326,7 +341,10 @@ export async function updateEntry(
   }));
   if (changes.length === 0) return present(session);
 
-  session.editedAt = new Date();
+  // billing an hour or not changes nothing about the work. it goes in the history, but the
+  // entry isn't called edited: a client would see that, and look for a change we don't show.
+  const workChanged = changes.some((c) => c.field !== 'billable');
+  if (workChanged) session.editedAt = new Date();
   await session.save();
   await SessionChange.create({
     sessionId: session._id,
@@ -335,13 +353,15 @@ export async function updateEntry(
     kind: 'edited',
     changes,
   });
-  void activityLog.record({
-    userId,
-    roomId: session.roomId,
-    type: 'session_edited',
-    entityId: session._id,
-    metadata: { intent: session.intent },
-  });
+  if (workChanged) {
+    void activityLog.record({
+      userId,
+      roomId: session.roomId,
+      type: 'session_edited',
+      entityId: session._id,
+      metadata: { intent: session.intent },
+    });
+  }
   announce(session);
   return present(session);
 }
@@ -371,19 +391,42 @@ export async function listChanges(userId: string, sessionId: string): Promise<Pu
   const id = toId(sessionId, 'entry');
   const session = await Session.findById(id).select('roomId').lean();
   if (!session) throw notFound('entry not found');
-  await assertCan(userId, session.roomId, 'room.read');
+  const role = await assertCan(userId, session.roomId, 'room.read');
   const rows = await SessionChange.find({ sessionId: id }).sort({ createdAt: 1 }).limit(200).lean();
   const person = await loadPeople(rows.map((r) => r.by));
-  return rows.map((r) => ({
+  const changes = rows.map((r) => ({
     id: String(r._id),
     kind: r.kind,
     by: person(r.by),
     at: r.createdAt.toISOString(),
     changes: r.changes,
   }));
+  if (can(role, 'billable.read')) return changes;
+  return changes
+    .map((c) => ({ ...c, changes: c.changes.filter(({ field }) => field !== 'billable') }))
+    .filter((c) => c.kind !== 'edited' || c.changes.length > 0);
 }
 
-// everything the caller tracked in a run of days, across every room they're still in.
+// everybody who ever logged time here, the busiest first. people who left stay in it.
+export async function getRoomHours(userId: string, roomId: string): Promise<PersonHours[]> {
+  await assertCan(userId, roomId, 'room.read');
+  const rows = await Session.aggregate<Omit<PersonHours, 'user'> & { _id: Types.ObjectId }>([
+    { $match: { roomId: toId(roomId, 'room'), endTime: { $ne: null } } },
+    {
+      $group: {
+        _id: '$userId',
+        totalDuration: { $sum: '$duration' },
+        sessionCount: { $sum: 1 },
+      },
+    },
+    { $sort: { totalDuration: -1, _id: 1 } },
+  ]);
+  const person = await loadPeople(rows.map((r) => r._id));
+  return rows.map(({ _id, ...hours }) => ({ user: person(_id), ...hours }));
+}
+
+// everything the caller tracked in a run of days, rooms they have left included. the entries
+// are theirs, what became of the tasks in those rooms is not.
 export async function getTimesheet(userId: string, range: DayRange): Promise<TimesheetResponse> {
   const { start, end } = instantsOf(range);
   const sessions = await Session.find({ userId, startTime: { $gte: start, $lt: end } })
@@ -391,15 +434,21 @@ export async function getTimesheet(userId: string, range: DayRange): Promise<Tim
     .limit(5000)
     .lean();
   const roomIds = [...new Set(sessions.map((s) => String(s.roomId)))];
-  const [entries, rooms] = await Promise.all([
-    toPublicSessions(sessions),
+  const [rooms, memberships] = await Promise.all([
     Room.find({ _id: { $in: roomIds } }).select('name').lean(),
+    Membership.find({ userId, roomId: { $in: roomIds } }).select('roomId role').lean(),
   ]);
+  const roleIn = new Map(memberships.map((m) => [String(m.roomId), m.role]));
+  const entries = await toPublicSessions(sessions, (s) => {
+    const role = roleIn.get(String(s.roomId));
+    return !role || can(role, 'billable.read');
+  });
   const nameOf = new Map(rooms.map((r) => [String(r._id), r.name]));
   return {
     ...range,
     entries: entries.map((e) => ({
       ...e,
+      linkedTask: roleIn.has(e.roomId) ? e.linkedTask : null,
       roomName: nameOf.get(e.roomId) ?? 'deleted room',
       day: dayIn(range.tz, new Date(e.startTime)),
     })),

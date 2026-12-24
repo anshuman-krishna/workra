@@ -43,6 +43,15 @@ export function dayRange(maxDays: number) {
 
 export type DayRange = z.infer<ReturnType<typeof dayRange>>;
 
+// calendar days have no time zone, so they're formatted as utc on purpose.
+export function dayFormat(options: Intl.DateTimeFormatOptions): (day: string) => string {
+  const format = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options });
+  return (day) => format.format(new Date(day.slice(0, 10)));
+}
+
+export const shortDay = dayFormat({ day: 'numeric', month: 'short' });
+export const fullDay = dayFormat({ day: 'numeric', month: 'short', year: 'numeric' });
+
 export function formatDuration(ms: number): string {
   const total = Math.round(ms / 60_000);
   const hours = Math.floor(total / 60);

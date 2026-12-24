@@ -6,7 +6,6 @@ import {
   lineAmount,
   taxOn,
   type ReportBilling,
-  type ReportDailyEntry,
   type ReportQuery,
   type ReportResponse,
   type ReportSession,
@@ -19,7 +18,6 @@ import { User } from '../models/user.model.js';
 import { badRequest } from '../utils/errors.js';
 import { dayIn, instantsOf } from '../utils/dates.js';
 import { assertCan, toId } from './access.js';
-import { listEvents } from './event.service.js';
 import { loadPeople } from './people.js';
 import { loadRoom } from './room.service.js';
 import { toPublicSessions } from './session.service.js';
@@ -63,28 +61,6 @@ function bill(room: IRoom, sender: string | null, rows: ISession[]) {
   return { lines, billing };
 }
 
-function rollUpDays(
-  sessions: Array<{ day: string; duration: number | null }>,
-  completedDays: string[],
-): ReportDailyEntry[] {
-  const days = new Map<string, ReportDailyEntry>();
-  const row = (date: string) => {
-    let entry = days.get(date);
-    if (!entry) {
-      entry = { date, totalDuration: 0, sessionCount: 0, completedTaskCount: 0 };
-      days.set(date, entry);
-    }
-    return entry;
-  };
-  for (const s of sessions) {
-    const entry = row(s.day);
-    entry.totalDuration += s.duration ?? 0;
-    entry.sessionCount += 1;
-  }
-  for (const day of completedDays) row(day).completedTaskCount += 1;
-  return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
-}
-
 function rollUpTasks(sessions: ReportSession[]): ReportTopTask[] {
   const tasks = new Map<string, ReportTopTask>();
   for (const { linkedTask, duration } of sessions) {
@@ -106,16 +82,16 @@ export async function generateRoomReport(
   const role = await assertCan(viewerId, roomId, 'room.read');
   const range = { from: input.from, to: input.to, tz: input.tz ?? 'UTC' };
   const { start, end } = instantsOf(range);
-  const scopeId = input.userId ? toId(input.userId, 'member') : null;
+  const personId = input.userId ? toId(input.userId, 'member') : null;
   const id = new Types.ObjectId(roomId);
 
-  const [room, rows, completed, events, viewer, person] = await Promise.all([
+  const [room, rows, completed, viewer, person] = await Promise.all([
     loadRoom(id),
     Session.find({
       roomId: id,
       endTime: { $ne: null },
       startTime: { $gte: start, $lt: end },
-      ...(scopeId ? { userId: scopeId } : {}),
+      ...(personId ? { userId: personId } : {}),
     })
       .sort({ startTime: 1, _id: 1 })
       .limit(MAX_SESSIONS + 1)
@@ -124,14 +100,13 @@ export async function generateRoomReport(
       roomId: id,
       status: 'done',
       completedAt: { $gte: start, $lt: end },
-      ...(scopeId ? { assignedTo: scopeId } : {}),
+      ...(personId ? { assignedTo: personId } : {}),
     })
       .sort({ completedAt: 1 })
       .limit(1000)
       .lean(),
-    listEvents(viewerId, roomId, { from: range.from, to: range.to }),
     User.findById(viewerId).select('name billingDetails').lean(),
-    loadPeople([scopeId]),
+    loadPeople([personId]),
   ]);
   if (rows.length > MAX_SESSIONS) {
     throw badRequest(`more than ${MAX_SESSIONS} sessions in this period, pick a shorter one`);
@@ -141,17 +116,15 @@ export async function generateRoomReport(
     ? bill(room, viewer?.billingDetails ?? null, rows)
     : null;
   const hasRate = priced?.lines.some((line) => line.rate !== null) || room.hourlyRate != null;
-  const sessions: ReportSession[] = (await toPublicSessions(rows)).map((s, i) => ({
+  const sessions: ReportSession[] = (
+    await toPublicSessions(rows, () => can(role, 'billable.read'))
+  ).map((s, i) => ({
     ...s,
     day: dayIn(range.tz, rows[i].startTime),
     rate: priced?.lines[i].rate ?? null,
     amount: priced?.lines[i].amount ?? null,
   }));
 
-  const daily = rollUpDays(
-    sessions,
-    completed.flatMap((t) => (t.completedAt ? [dayIn(range.tz, t.completedAt)] : [])),
-  );
   const days = daysBetween(range.from, range.to);
   const summary = {
     totalDuration: sessions.reduce((sum, s) => sum + (s.duration ?? 0), 0),
@@ -163,14 +136,12 @@ export async function generateRoomReport(
   return {
     room: { id: String(room._id), name: room.name },
     range: { ...range, days },
-    scope: { user: scopeId ? person(scopeId) : null },
+    person: personId ? person(personId) : null,
     preparedBy: viewer?.name ?? '',
     summary: { ...summary, narrative: narrate(summary, days) },
-    daily,
     topTasks: rollUpTasks(sessions),
     sessions,
     completedTasks: await toPublicTasks(completed),
-    events,
     billing: priced && hasRate ? priced.billing : null,
     generatedAt: new Date().toISOString(),
   };

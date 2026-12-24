@@ -16,7 +16,7 @@ function clock(at: string | null, timeZone: string): string {
 }
 
 const hours = (ms: number | null) => (ms === null ? '' : (ms / 3_600_000).toFixed(2));
-const yesNo = (value: boolean) => (value ? 'yes' : 'no');
+const yesNo = (value: boolean | null) => (value === null ? '' : value ? 'yes' : 'no');
 
 export async function timesheetCsv(userId: string, range: DayRange): Promise<string> {
   const { entries } = await getTimesheet(userId, range);

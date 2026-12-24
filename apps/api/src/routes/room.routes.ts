@@ -39,7 +39,7 @@ import * as files from '../services/file.service.js';
 import * as messages from '../services/message.service.js';
 import { generateRoomReport } from '../services/report.service.js';
 import * as rooms from '../services/room.service.js';
-import { listRoomSessions } from '../services/session.service.js';
+import { getRoomHours, listRoomSessions } from '../services/session.service.js';
 import * as shares from '../services/share.service.js';
 import * as tasks from '../services/task.service.js';
 import { badRequest } from '../utils/errors.js';
@@ -128,6 +128,10 @@ roomRoutes.delete('/:id/invites/:inviteId', writeLimiter, async (req, res) => {
 roomRoutes.get('/:id/sessions', async (req, res) => {
   const query = listSessionsQuerySchema.parse(req.query);
   res.json({ sessions: await listRoomSessions(req.userId, req.params.id, query) });
+});
+
+roomRoutes.get('/:id/hours', async (req, res) => {
+  res.json({ hours: await getRoomHours(req.userId, req.params.id) });
 });
 
 roomRoutes.get('/:id/tasks', async (req, res) => {

@@ -13,6 +13,8 @@ export const PERMISSIONS = {
   'money.read': owner,
   'time.track': team,
   'time.edit_any': owner,
+  // whether an hour is billed. a client who reads "not billed" has a question to ask.
+  'billable.read': team,
   'tasks.write': team,
   'events.write': team,
   'events.delete_any': owner,
@@ -29,6 +31,7 @@ const IN_THE_ARCHIVE: ReadonlySet<Permission> = new Set<Permission>([
   'room.read',
   'room.manage',
   'money.read',
+  'billable.read',
   'report.share',
 ]);
 

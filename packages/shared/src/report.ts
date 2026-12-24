@@ -4,15 +4,17 @@ import type { ReportResponse, SharedReport } from './types.ts';
 
 export const MAX_REPORT_DAYS = 366;
 
-const range = dayRange(MAX_REPORT_DAYS);
 const note = z.string().trim().max(2000);
 
-export const reportQuerySchema = range.safeExtend({ userId: z.string().max(64).optional() });
+// with a userId it's about one person's time, everybody's otherwise.
+export const reportQuerySchema = dayRange(MAX_REPORT_DAYS).safeExtend({
+  userId: z.string().max(64).optional(),
+});
 
 // the pdf and the shared link carry the paragraph as the owner left it, not as we wrote it.
 export const reportPdfSchema = reportQuerySchema.safeExtend({ note: note.optional() });
 
-export const createShareSchema = range.safeExtend({
+export const createShareSchema = reportQuerySchema.safeExtend({
   note: note.optional(),
   includeAmounts: z.boolean().default(false),
   expiresInDays: z.number().int().min(1).max(90).default(30),
@@ -33,6 +35,7 @@ export function toSharedReport(
   return {
     roomName: report.room.name,
     preparedBy: report.preparedBy,
+    person: report.person?.displayName ?? null,
     range: report.range,
     note: options.note ?? narrative,
     summary,

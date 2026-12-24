@@ -39,6 +39,7 @@ const routes: Array<[Method, string, RoomRole[], object?]> = [
   ['get', '/rooms/{room}/invites', owner],
   ['post', '/rooms/{room}/invites', owner, {}],
   ['get', '/rooms/{room}/sessions', all],
+  ['get', '/rooms/{room}/hours', all],
   ['get', '/rooms/{room}/tasks', all],
   ['post', '/rooms/{room}/tasks', team, { title: 'a task' }],
   ['get', '/rooms/{room}/files', all],
@@ -242,5 +243,78 @@ describe('people', () => {
     await expect(
       sessionService.startSession(boss.id, roomId, { intent: 'x', linkedTaskId: task.id }),
     ).rejects.toThrow('does not belong');
+  });
+});
+
+describe('whether an hour is billed', () => {
+  const read = async (bearer: string, path: string) =>
+    (await request(app).get(`/api/v1${path}`).set('Authorization', bearer).expect(200)).body;
+  const said = /"billable":(true|false)|"field":"billable"/;
+
+  async function roomWithClient() {
+    const { owner: boss, roomId } = await newRoom();
+    const worker = await addMember(boss.id, roomId);
+    const client = await addMember(boss.id, roomId, 'client');
+    const task = await taskService.createTask(boss.id, roomId, { title: 'a task' });
+    const add = (who: string) =>
+      sessionService.createEntry(who, { roomId, ...entry, linkedTaskId: task.id });
+    return { boss, worker, client, roomId, task, add };
+  }
+
+  it('is told to the people who work in the room and not to its client', async () => {
+    const { boss, worker, client, roomId, task, add } = await roomWithClient();
+    const { id } = await add(boss.id);
+    await sessionService.updateEntry(boss.id, id, { intent: 'renamed', billable: false });
+    for (const path of [
+      `/rooms/${roomId}/sessions`,
+      `/rooms/${roomId}/report?${range}`,
+      `/tasks/${task.id}/sessions`,
+      `/sessions/${id}/changes`,
+    ]) {
+      for (const { bearer } of [boss, worker]) {
+        expect([path, JSON.stringify(await read(bearer, path))]).toEqual([
+          path,
+          expect.stringMatching(said),
+        ]);
+      }
+      const shown = JSON.stringify(await read(client.bearer, path));
+      expect([path, said.test(shown)]).toEqual([path, false]);
+      expect(shown).toContain('renamed');
+    }
+    const csv = await request(app)
+      .get(`/api/v1/rooms/${roomId}/report.csv?${range}`)
+      .set('Authorization', client.bearer);
+    expect(csv.text).toContain('renamed');
+    expect(csv.text).not.toContain('billable');
+  });
+
+  it('changes without leaving a mark a client could wonder about', async () => {
+    const { boss, worker, client, roomId, add } = await roomWithClient();
+    const { id } = await add(boss.id);
+    await sessionService.updateEntry(boss.id, id, { billable: false });
+
+    const history = async (bearer: string) =>
+      (await read(bearer, `/sessions/${id}/changes`)).changes.map((c: { kind: string }) => c.kind);
+    expect(await history(worker.bearer)).toEqual(['created', 'edited']);
+    expect(await history(client.bearer)).toEqual(['created']);
+
+    const { sessions } = await read(client.bearer, `/rooms/${roomId}/sessions`);
+    expect(sessions[0]).toMatchObject({ billable: null, editedAt: null });
+    await new Promise((done) => setTimeout(done, 100));
+    const { activity } = await read(client.bearer, `/rooms/${roomId}/activity`);
+    expect(activity.map((a: { type: string }) => a.type)).not.toContain('session_edited');
+  });
+
+  it('goes with the role, for your own old entries too', async () => {
+    const { boss, worker, roomId, add } = await roomWithClient();
+    await add(worker.id);
+    const mine = async () => (await read(worker.bearer, `/users/me/timesheet?${range}`)).entries[0];
+    expect(await mine()).toMatchObject({ billable: true, linkedTask: { title: 'a task' } });
+    await roomService.setMemberRole(boss.id, roomId, worker.id, 'client');
+    expect(await mine()).toMatchObject({ billable: null, linkedTask: { title: 'a task' } });
+    // whoever left keeps the hours, but not a view of what became of the task.
+    await roomService.setMemberRole(boss.id, roomId, worker.id, 'collaborator');
+    await roomService.removeMember(boss.id, roomId, worker.id);
+    expect(await mine()).toMatchObject({ billable: true, linkedTask: null });
   });
 });

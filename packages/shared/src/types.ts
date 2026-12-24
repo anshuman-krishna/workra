@@ -25,6 +25,8 @@ export interface MeResponse {
   user: PublicUser;
   // whether this install has a language model configured for drafting text.
   drafting: boolean;
+  // false for someone who is only ever a client. there is no timesheet to show them.
+  keepsTime: boolean;
 }
 
 export interface Device {
@@ -99,7 +101,8 @@ export interface PublicSession {
   intent: string;
   summary: string | null;
   linkedTask: TaskRef | null;
-  billable: boolean;
+  // null for a client, who isn't told.
+  billable: boolean | null;
   source: 'timer' | 'manual';
   editedAt: string | null;
   createdAt: string;
@@ -216,14 +219,29 @@ export interface DashboardCalendarDay {
   rooms: Array<{ roomId: string; roomName: string; totalDuration: number }>;
 }
 
+// everything one person ever logged in a room.
+export interface PersonHours {
+  user: PublicMember;
+  totalDuration: number;
+  sessionCount: number;
+}
+
+export interface NewsItem extends PublicActivity {
+  roomId: string;
+  roomName: string;
+}
+
 export interface TodayResponse {
   date: string;
   tz: string;
-  sentence: string;
+  // null for someone who keeps no time.
+  sentence: string | null;
   entries: TimesheetEntry[];
   completedTasks: Array<{ id: string; roomId: string; roomName: string; title: string }>;
   // tracked time for each day of the current week, monday first.
   week: Array<{ date: string; totalDuration: number }>;
+  // what other people did in your rooms lately, newest first.
+  news: NewsItem[];
   upcoming: Array<{
     kind: 'event' | 'task';
     id: string;
@@ -237,13 +255,6 @@ export interface TodayResponse {
 
 export interface DraftResponse {
   text: string;
-}
-
-export interface ReportDailyEntry {
-  date: string;
-  totalDuration: number;
-  sessionCount: number;
-  completedTaskCount: number;
 }
 
 export interface ReportTopTask {
@@ -274,7 +285,8 @@ export interface ReportBilling {
 export interface ReportResponse {
   room: { id: string; name: string };
   range: { from: string; to: string; tz: string; days: number };
-  scope: { user: PublicMember | null };
+  // set when the report is about one person's time.
+  person: PublicMember | null;
   preparedBy: string;
   summary: {
     totalDuration: number;
@@ -283,11 +295,9 @@ export interface ReportResponse {
     activeDays: number;
     narrative: string;
   };
-  daily: ReportDailyEntry[];
   topTasks: ReportTopTask[];
   sessions: ReportSession[];
   completedTasks: PublicTask[];
-  events: PublicEvent[];
   // null when the room has no rate, or the viewer isn't the owner.
   billing: ReportBilling | null;
   generatedAt: string;
@@ -313,6 +323,8 @@ export interface NewReportShare extends ReportShare {
 export interface SharedReport {
   roomName: string;
   preparedBy: string;
+  // missing in links made before a report could be about one person.
+  person?: string | null;
   range: ReportResponse['range'];
   note: string;
   summary: Omit<ReportResponse['summary'], 'narrative'>;

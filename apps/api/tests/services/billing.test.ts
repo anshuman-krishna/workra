@@ -11,7 +11,7 @@ import * as reportService from '../../src/services/report.service.js';
 import * as roomService from '../../src/services/room.service.js';
 import * as sessionService from '../../src/services/session.service.js';
 import * as shareService from '../../src/services/share.service.js';
-import { newRoom, useDatabase } from '../setup.js';
+import { addMember, newRoom, useDatabase } from '../setup.js';
 
 useDatabase();
 const app = createApp();
@@ -108,6 +108,37 @@ describe('amounts', () => {
     await expect(
       roomService.updateRoom(owner.id, roomId, { currency: 'USD' }),
     ).rejects.toThrow('already been logged');
+  });
+});
+
+describe('a report about one person', () => {
+  it('has their time, their tasks and their name on it, down to the shared link', async () => {
+    const { owner, roomId, add } = await billedRoom(6000);
+    await add(1, 60);
+    const worker = await addMember(owner.id, roomId);
+    await authService.updateProfile(worker.id, { displayName: 'Marta' });
+    await sessionService.createEntry(worker.id, {
+      roomId,
+      intent: 'translate',
+      startTime: '2026-04-02T09:00:00Z',
+      endTime: '2026-04-02T11:00:00Z',
+    });
+    const query = { ...april, userId: worker.id };
+    const report = await reportService.generateRoomReport(owner.id, roomId, query);
+    expect(report).toMatchObject({ person: { displayName: 'Marta' }, billing: { total: 12000 } });
+    expect(report.sessions.map((s) => s.intent)).toEqual(['translate']);
+
+    const { url } = await shareService.createShare(owner.id, roomId, {
+      ...query,
+      expiresInDays: 7,
+      includeAmounts: false,
+    });
+    const shared = await shareService.openShare(url.split('/r/')[1]);
+    expect(shared).toMatchObject({ person: 'Marta', sessions: [{ who: 'Marta' }] });
+
+    const everyone = await reportService.generateRoomReport(owner.id, roomId, april);
+    expect(everyone.person).toBeNull();
+    expect(everyone.sessions).toHaveLength(2);
   });
 });
 

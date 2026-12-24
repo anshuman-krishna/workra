@@ -13,7 +13,8 @@ import { Room } from '../models/room.model.js';
 import { Session } from '../models/session.model.js';
 import { Task } from '../models/task.model.js';
 import { dayIn, instantsOf } from '../utils/dates.js';
-import { assertCan } from './access.js';
+import { assertCan, keepsTime } from './access.js';
+import { news } from './activity-log.service.js';
 import { listEvents } from './event.service.js';
 import { getTimesheet, weekOf } from './session.service.js';
 
@@ -113,37 +114,47 @@ export async function getToday(userId: string, tz: string): Promise<TodayRespons
   const monday = weekStart(date);
   const today: DayRange = { from: date, to: date, tz };
   const { start, end } = instantsOf(today);
-  const roomIds = (await Membership.find({ userId }).select('roomId').lean()).map((m) => m.roomId);
   const horizon = new Date(addDays(date, 14));
 
-  const [{ entries }, week, completed, events, due] = await Promise.all([
+  const memberships = await Membership.find({ userId }).select('roomId role').lean();
+  const rooms = await Room.find({
+    _id: { $in: memberships.map((m) => m.roomId) },
+    archivedAt: null,
+  })
+    .select('name')
+    .lean();
+  const names = new Map(rooms.map((r) => [String(r._id), r.name]));
+  const inRooms = { roomId: { $in: rooms.map((r) => r._id) } };
+  const asClient = memberships.filter((m) => m.role === 'client').map((m) => m.roomId);
+
+  const [keeps, { entries }, week, completed, events, due, latest] = await Promise.all([
+    keepsTime(userId),
     getTimesheet(userId, today),
     getMyCalendar(userId, weekOf(monday, tz)),
-    Task.find({
-      roomId: { $in: roomIds },
-      assignedTo: userId,
-      completedAt: { $gte: start, $lt: end },
-    })
+    Task.find({ ...inRooms, assignedTo: userId, completedAt: { $gte: start, $lt: end } })
       .select('title roomId')
       .limit(50)
       .lean(),
-    EventModel.find({ roomId: { $in: roomIds }, date: { $gte: new Date(date), $lte: horizon } })
+    EventModel.find({ ...inRooms, date: { $gte: new Date(date), $lte: horizon } })
       .sort({ date: 1 })
       .limit(20)
       .lean(),
-    // overdue ones stay on the list until they're done.
     Task.find({
-      roomId: { $in: roomIds },
-      assignedTo: userId,
+      ...inRooms,
       status: { $ne: 'done' },
-      dueDate: { $ne: null, $lte: horizon },
+      $or: [
+        // overdue ones stay on the list until they're done.
+        { assignedTo: userId, dueDate: { $ne: null, $lte: horizon } },
+        // a client isn't the one doing them, but may want to know when.
+        { roomId: { $in: asClient }, dueDate: { $gte: new Date(date), $lte: horizon } },
+      ],
     })
       .sort({ dueDate: 1 })
       .limit(20)
       .lean(),
+    news(userId, names, new Date(addDays(date, -14)), 12),
   ]);
 
-  const nameOf = await roomNames([...completed, ...events, ...due].map((x) => x.roomId));
   const finished = entries.filter((e) => e.endTime !== null);
   const total = finished.reduce((sum, e) => sum + (e.duration ?? 0), 0);
   const sentence = [
@@ -154,28 +165,27 @@ export async function getToday(userId: string, tz: string): Promise<TodayRespons
   ]
     .filter(Boolean)
     .join(' ');
+  const where = (x: { roomId: Types.ObjectId }) => ({
+    roomId: String(x.roomId),
+    roomName: names.get(String(x.roomId)) ?? '',
+  });
 
   return {
     date,
     tz,
-    sentence,
+    sentence: keeps ? sentence : null,
     entries,
-    completedTasks: completed.map((t) => ({
-      id: String(t._id),
-      roomId: String(t.roomId),
-      roomName: nameOf(t.roomId),
-      title: t.title,
-    })),
+    completedTasks: completed.map((t) => ({ id: String(t._id), ...where(t), title: t.title })),
     week: Array.from({ length: 7 }, (_, i) => {
       const day = addDays(monday, i);
       return { date: day, totalDuration: week.find((d) => d.date === day)?.totalDuration ?? 0 };
     }),
+    news: latest,
     upcoming: [
       ...events.map((e) => ({
         kind: 'event' as const,
         id: String(e._id),
-        roomId: String(e.roomId),
-        roomName: nameOf(e.roomId),
+        ...where(e),
         title: e.title,
         label: e.type,
         date: e.date.toISOString().slice(0, 10),
@@ -183,8 +193,7 @@ export async function getToday(userId: string, tz: string): Promise<TodayRespons
       ...due.map((t) => ({
         kind: 'task' as const,
         id: String(t._id),
-        roomId: String(t.roomId),
-        roomName: nameOf(t.roomId),
+        ...where(t),
         title: t.title,
         label: 'task due',
         date: (t.dueDate as Date).toISOString().slice(0, 10),

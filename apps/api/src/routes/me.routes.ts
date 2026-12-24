@@ -9,6 +9,7 @@ import {
 } from '@workra/shared';
 import { requireAuth } from '../middlewares/auth.js';
 import { exportLimiter, passwordLimiter, writeLimiter } from '../middlewares/limits.js';
+import { keepsTime } from '../services/access.js';
 import * as auth from '../services/auth.service.js';
 import { getMyCalendar, getToday } from '../services/calendar.service.js';
 import { draftingEnabled } from '../services/draft.service.js';
@@ -22,7 +23,8 @@ export const meRoutes = Router();
 meRoutes.use(requireAuth);
 
 meRoutes.get('/', async (req, res) => {
-  res.json({ user: await auth.getMe(req.userId), drafting: draftingEnabled });
+  const [user, keeps] = await Promise.all([auth.getMe(req.userId), keepsTime(req.userId)]);
+  res.json({ user, drafting: draftingEnabled, keepsTime: keeps });
 });
 
 meRoutes.patch('/', writeLimiter, async (req, res) => {

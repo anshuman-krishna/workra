@@ -1,14 +1,17 @@
-import type { Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   ACTIVITY_CATEGORY,
   ACTIVITY_TYPES,
   formatDuration,
+  fullDay,
   type ActivityCategory,
   type ActivityType,
   type ListActivityQuery,
+  type NewsItem,
   type PublicActivity,
 } from '@workra/shared';
 import { ActivityLog, type IActivityLog } from '../models/activity-log.model.js';
+import { Message } from '../models/message.model.js';
 import { logger } from '../utils/logger.js';
 import { assertCan } from './access.js';
 import { loadPeople } from './people.js';
@@ -48,7 +51,7 @@ const VERBS: Record<ActivityType, string> = {
   file_uploaded: 'uploaded a file',
   file_versioned: 'uploaded a new version',
   file_deleted: 'deleted a file',
-  message_sent: 'sent a message',
+  message_sent: 'wrote',
   event_created: 'scheduled',
   event_deleted: 'removed',
 };
@@ -58,7 +61,10 @@ function describe({ type, metadata: m = {} }: IActivityLog): Pick<
   'title' | 'subtitle'
 > {
   const detail = [
-    m.intent ?? m.title ?? m.name ?? m.range,
+    m.intent ?? m.title ?? m.name,
+    typeof m.from === 'string' && typeof m.to === 'string'
+      ? `${fullDay(m.from)} to ${fullDay(m.to)}`
+      : null,
     typeof m.duration === 'number' ? formatDuration(m.duration) : null,
     typeof m.version === 'number' ? `version ${m.version}` : null,
   ].filter((part) => typeof part === 'string' && part !== '');
@@ -66,6 +72,18 @@ function describe({ type, metadata: m = {} }: IActivityLog): Pick<
     title: typeof m.eventType === 'string' ? `${VERBS[type]} a ${m.eventType}` : VERBS[type],
     subtitle: detail.join(', ') || null,
   };
+}
+
+async function toPublicActivity(logs: IActivityLog[]): Promise<PublicActivity[]> {
+  const person = await loadPeople(logs.map((log) => log.userId));
+  return logs.map((log) => ({
+    id: String(log._id),
+    type: log.type,
+    category: ACTIVITY_CATEGORY[log.type],
+    ...describe(log),
+    user: person(log.userId),
+    createdAt: log.createdAt.toISOString(),
+  }));
 }
 
 const typesIn = (category: ActivityCategory) =>
@@ -86,13 +104,64 @@ export async function listRoomActivity(
     .sort({ createdAt: -1, _id: 1 })
     .limit(query.limit)
     .lean();
-  const person = await loadPeople(logs.map((log) => log.userId));
-  return logs.map((log) => ({
-    id: String(log._id),
-    type: log.type,
-    category: ACTIVITY_CATEGORY[log.type],
-    ...describe(log),
-    user: person(log.userId),
-    createdAt: log.createdAt.toISOString(),
-  }));
+  return toPublicActivity(logs);
+}
+
+// the rest is bookkeeping, and stays in the room.
+const NEWS: ActivityType[] = [
+  'session_completed',
+  'session_added',
+  'room_joined',
+  'member_left',
+  'task_created',
+  'task_completed',
+  'file_uploaded',
+  'file_versioned',
+  'event_created',
+  'event_deleted',
+];
+
+// what other people did in these rooms, for the start page. of the chat only the last word
+// in each room, and only if it wasn't yours.
+export async function news(
+  userId: string,
+  rooms: Map<string, string>,
+  since: Date,
+  limit: number,
+): Promise<NewsItem[]> {
+  const me = new Types.ObjectId(userId);
+  const where = {
+    roomId: { $in: [...rooms.keys()].map((id) => new Types.ObjectId(id)) },
+    createdAt: { $gte: since },
+  };
+  const [logs, lastWords] = await Promise.all([
+    ActivityLog.find({ ...where, userId: { $ne: me }, type: { $in: NEWS } })
+      .sort({ createdAt: -1, _id: 1 })
+      .limit(limit)
+      .lean(),
+    Message.aggregate<IActivityLog>([
+      { $match: { ...where, deletedAt: null } },
+      { $sort: { createdAt: -1 } },
+      { $group: { _id: '$roomId', last: { $first: '$$ROOT' } } },
+      { $match: { 'last.senderId': { $ne: me } } },
+      {
+        $project: {
+          _id: '$last._id',
+          roomId: '$_id',
+          userId: '$last.senderId',
+          type: { $literal: 'message_sent' },
+          metadata: { title: { $substrCP: ['$last.content', 0, 140] } },
+          createdAt: '$last.createdAt',
+        },
+      },
+    ]),
+  ]);
+  const newest = [...logs, ...lastWords]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, limit);
+  const items = await toPublicActivity(newest);
+  return items.map((item, i) => {
+    const roomId = String(newest[i].roomId);
+    return { ...item, roomId, roomName: rooms.get(roomId) ?? '' };
+  });
 }

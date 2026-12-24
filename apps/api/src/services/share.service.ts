@@ -33,9 +33,9 @@ export async function createShare(
   input: CreateShareInput,
 ): Promise<NewReportShare> {
   const role = await assertCan(userId, roomId, 'report.share');
-  const { from, to, tz, note, expiresInDays = 30 } = input;
+  const { from, to, tz, userId: person, note, expiresInDays = 30 } = input;
   const includeAmounts = Boolean(input.includeAmounts) && can(role, 'money.read');
-  const report = await generateRoomReport(userId, roomId, { from, to, tz });
+  const report = await generateRoomReport(userId, roomId, { from, to, tz, userId: person });
 
   const token = randomToken();
   const share = await ReportShare.create({
@@ -53,7 +53,7 @@ export async function createShare(
     roomId,
     type: 'report_shared',
     entityId: share._id,
-    metadata: { range: `${from} to ${to}` },
+    metadata: { from, to },
   });
   // only the hash is stored, so this is the one time the link can be shown.
   return { ...toPublicShare(share), url: `${env.WEB_ORIGIN}/r/${token}` };

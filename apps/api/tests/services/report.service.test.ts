@@ -80,7 +80,6 @@ describe('report service', () => {
     expect(report.summary.sessionCount).toBe(2);
     expect(report.summary.totalDuration).toBe(90 * 60_000);
     expect(report.summary.activeDays).toBe(2);
-    expect(report.daily.length).toBeGreaterThanOrEqual(2);
   });
 
   it('rolls up top tasks by linked session duration', async () => {

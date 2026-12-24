@@ -4,6 +4,7 @@ import * as authService from '../../src/services/auth.service.js';
 import * as roomService from '../../src/services/room.service.js';
 import * as taskService from '../../src/services/task.service.js';
 import * as sessionService from '../../src/services/session.service.js';
+import * as shareService from '../../src/services/share.service.js';
 import * as messageService from '../../src/services/message.service.js';
 import * as activityLog from '../../src/services/activity-log.service.js';
 
@@ -84,6 +85,22 @@ describe('activity-log service', () => {
     });
     const types = chatList.map((l) => l.type);
     expect(types).toContain('message_sent');
+  });
+
+  it('writes days the way the rest of the app does', async () => {
+    const { userId, roomId } = await newUserAndRoom();
+    await shareService.createShare(userId, roomId, {
+      from: '2026-12-01',
+      to: '2026-12-24',
+      includeAmounts: false,
+      expiresInDays: 7,
+    });
+    await flush();
+    const [latest] = await activityLog.listRoomActivity(userId, roomId, { limit: 1 });
+    expect(latest).toMatchObject({
+      title: 'shared a report',
+      subtitle: '1 Dec 2026 to 24 Dec 2026',
+    });
   });
 
   it('rejects non-members from reading the log', async () => {
