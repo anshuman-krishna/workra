@@ -2,6 +2,7 @@
 
 import type { UseQueryResult } from '@tanstack/react-query';
 import clsx from 'clsx';
+import Link from 'next/link';
 import {
   useEffect,
   useId,
@@ -202,6 +203,17 @@ export function PageHead({
     </div>
   );
 }
+
+// where a link ends that used to lead into a room, or never did.
+export const DeadEnd = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className="max-w-[60ch]">
+    <PageHead title={title} />
+    <p>{children}</p>
+    <Link href="/rooms" className={buttonClass('line', 'mt-8')}>
+      your rooms
+    </Link>
+  </div>
+);
 
 export function Section({
   title,

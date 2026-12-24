@@ -62,7 +62,9 @@ test('an invite lets one person in, once, and removing them ends it on the spot'
 
   const guest = await elsewhere();
   await guest.goto(link);
+  await expect(guest.getByText('your invite opens right after')).toBeVisible();
   await guest.getByRole('link', { name: 'create an account' }).click();
+  await expect(guest.getByText('your invite opens right after')).toBeVisible();
   await guest.getByLabel('your name').fill('Greta Holm');
   await guest.getByLabel('email').fill(`greta-${Date.now()}@example.com`);
   await guest.getByLabel('password').fill(PASSWORD);
@@ -73,7 +75,7 @@ test('an invite lets one person in, once, and removing them ends it on the spot'
 
   const second = await elsewhere();
   await signIn(second, crew.client, new URL(link).pathname);
-  await expect(second.getByRole('main').getByRole('alert')).toBeVisible();
+  await expect(second.getByRole('heading', { name: "this invite doesn't work" })).toBeVisible();
   await expect(second.getByRole('button', { name: 'go in' })).toHaveCount(0);
 
   const remove = page.getByRole('button', { name: 'remove Greta Holm' });

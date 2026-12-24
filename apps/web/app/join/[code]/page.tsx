@@ -4,8 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { PublicRoom } from '@workra/shared';
 import { useParams, useRouter } from 'next/navigation';
 import { Shell } from '@/components/shell';
-import { Button, Loaded, PageHead } from '@/components/ui';
-import { api } from '@/lib/api';
+import { Button, DeadEnd, Loaded, PageHead } from '@/components/ui';
+import { api, ApiError } from '@/lib/api';
 import { invitePreviewQuery, useAction } from '@/lib/queries';
 
 export default function InvitePage() {
@@ -23,6 +23,14 @@ function Invite() {
   const join = useAction(() => api<{ room: PublicRoom }>('POST', '/rooms/join', { code }), {
     done: ({ room }) => router.replace(`/rooms/${room.id}`),
   });
+  if (query.error instanceof ApiError && [400, 404].includes(query.error.status)) {
+    return (
+      <DeadEnd title="this invite doesn't work">
+        it ran out, was taken back, or let somebody in already. if that was you, the room is in
+        your list. if not, ask whoever sent it for a new one.
+      </DeadEnd>
+    );
+  }
   return (
     <Loaded query={query}>
       {(invite) => (
