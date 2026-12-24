@@ -135,10 +135,19 @@ export function Select({
   );
 }
 
-export function FormError({ children }: { children?: string }) {
-  return children ? (
-    <p role="alert" className="border-l-2 border-bad pl-3 text-bad">
-      {children}
+// on a phone the button can be a screen further down than the line that says what's wrong.
+const intoView = (line: HTMLElement | null) => line?.scrollIntoView({ block: 'nearest' });
+
+export function FormError({ children, error }: { children?: string; error?: Error | null }) {
+  const problem = error ? messageOf(error) : children;
+  return problem ? (
+    <p
+      ref={intoView}
+      role="alert"
+      // clear of the edge, and of the clock, which stays at the top on anything wider.
+      className="scroll-my-5 border-l-2 border-bad pl-3 text-bad sm:scroll-mt-20"
+    >
+      {problem}
     </p>
   ) : null;
 }

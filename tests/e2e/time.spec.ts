@@ -55,7 +55,7 @@ test('the work ends when stop is pressed, however slow the note or bad the conne
   const tunnel = await startAndStop('wind the clockwork');
   await context.setOffline(true);
   await save.click();
-  await expect(page.getByText('could not reach the server')).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('could not reach the server');
   await context.setOffline(false);
   // long enough for a press that was held back to go out by itself.
   await page.waitForTimeout(1500);
@@ -113,4 +113,25 @@ test('time can be written in by hand, changed and taken out, and the entry remem
   await dialog.getByRole('button', { name: 'really delete it?' }).click();
   await expect(page.getByRole('button', { name: 'oil the hinges' })).toHaveCount(0);
   await expect(row).toHaveCount(0);
+});
+
+test('a refused entry says why where it can be read, on a small phone too', async ({ page, crew, room }) => {
+  const yesterday = new Date(Date.now() - 86_400_000);
+  await crew.collaborator.api('POST', '/sessions', {
+    roomId: room.id,
+    intent: 'sweep the gallery',
+    startTime: yesterday.toISOString(),
+    endTime: new Date(yesterday.getTime() + 1000).toISOString(),
+  });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await signIn(page, crew.collaborator, '/timesheet');
+  await page.getByRole('button', { name: 'add time' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('day').fill(yesterday.toLocaleDateString('sv'));
+  await dialog.getByLabel('from').fill('00:00');
+  await dialog.getByLabel('to', { exact: true }).fill('23:59');
+  await dialog.getByLabel('what was it for?').fill('sweep it again');
+  await dialog.getByRole('button', { name: 'add entry' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/^that overlaps with/);
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
 });

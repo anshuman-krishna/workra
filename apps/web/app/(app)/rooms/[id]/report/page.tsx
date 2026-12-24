@@ -12,7 +12,17 @@ import {
 } from '@workra/shared';
 import { useState } from 'react';
 import { Statement } from '@/components/statement';
-import { Button, CopyButton, Dialog, Input, Loaded, Section, Select, TextArea } from '@/components/ui';
+import {
+  Button,
+  CopyButton,
+  Dialog,
+  FormError,
+  Input,
+  Loaded,
+  Section,
+  Select,
+  TextArea,
+} from '@/components/ui';
 import { api, download, query as params } from '@/lib/api';
 import { dayOf, formatDuration, fullDay, plural, relativeDay, shortDay, today, zone } from '@/lib/format';
 import { monthEnd, previousMonth } from '@/lib/heat';
@@ -217,7 +227,7 @@ function ShareDialog({
         includeAmounts,
         expiresInDays: Number(days),
       }),
-    { done: ({ share }) => setMade(share) },
+    { done: ({ share }) => setMade(share), quiet: true },
   );
   return (
     <Dialog title="share a link" onClose={onClose}>
@@ -246,6 +256,7 @@ function ShareDialog({
             a copy of the report as it stands, {shortDay(range.from)} to {shortDay(range.to)}
             {person && `, only the time of ${person}`}. later changes to the entries do not reach it.
           </p>
+          <FormError error={create.error} />
           <Select label="works for" value={days} onChange={(e) => setDays(e.target.value)}>
             <option value="7">a week</option>
             <option value="30">30 days</option>

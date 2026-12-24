@@ -215,7 +215,11 @@ export const draftText = async (path: string, body?: unknown) =>
 // requests, and it can't miss one.
 export function useAction<Input = void, Output = unknown>(
   run: (input: Input) => Promise<Output>,
-  options: { done?: string | ((output: Output) => void) } = {},
+  options: {
+    done?: string | ((output: Output) => void);
+    // for dialogs, which show the error themselves. a toast would be behind them.
+    quiet?: boolean;
+  } = {},
 ) {
   const client = useQueryClient();
   return useMutation({
@@ -225,6 +229,8 @@ export function useAction<Input = void, Output = unknown>(
       else options.done?.(output);
       await client.invalidateQueries();
     },
-    onError: (err) => toast.error(messageOf(err)),
+    onError: (err) => {
+      if (!options.quiet) toast.error(messageOf(err));
+    },
   });
 }

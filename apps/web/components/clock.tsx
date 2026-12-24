@@ -5,13 +5,12 @@ import { startSessionSchema, type PublicRoom, type PublicSession } from '@workra
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
-import { toast } from 'sonner';
-import { api, messageOf } from '@/lib/api';
+import { api } from '@/lib/api';
 import { dayOf, longDay, stopwatch, timeOf } from '@/lib/format';
 import { useNow, useRefetchAll, useWorkRooms } from '@/lib/hooks';
 import { useForm } from '@/lib/form';
 import { draftText, meQuery, roomsQuery, timerQuery, useAction } from '@/lib/queries';
-import { Button, ConfirmButton, Dialog, Input, Select, TextArea } from './ui';
+import { Button, ConfirmButton, Dialog, FormError, Input, Select, TextArea } from './ui';
 
 const FORGOTTEN = 8 * 3_600_000;
 
@@ -142,28 +141,23 @@ function StopDialog({
   const opened = localMinute(pressed);
   const [ended, setEnded] = useState(opened);
   const [summary, setSummary] = useState('');
-  const [drafting, setDrafting] = useState(false);
 
-  const stop = useAction(() =>
-    api('POST', '/sessions/stop', {
-      summary: summary.trim() || undefined,
-      endTime: new Date(ended === opened ? pressed + skew : ended).toISOString(),
-    }),
+  const stop = useAction(
+    () =>
+      api('POST', '/sessions/stop', {
+        summary: summary.trim() || undefined,
+        endTime: new Date(ended === opened ? pressed + skew : ended).toISOString(),
+      }),
+    { quiet: true },
   );
   const discard = useAction(() => api('DELETE', `/sessions/${session.id}`), {
     done: 'thrown away',
+    quiet: true,
   });
-
-  async function draft() {
-    setDrafting(true);
-    try {
-      setSummary(await draftText('/sessions/active/draft'));
-    } catch (err) {
-      toast.error(messageOf(err));
-    } finally {
-      setDrafting(false);
-    }
-  }
+  const draft = useAction(() => draftText('/sessions/active/draft'), {
+    done: setSummary,
+    quiet: true,
+  });
 
   return (
     <Dialog title="stop the clock" onClose={onClose}>
@@ -178,6 +172,9 @@ function StopDialog({
           {session.intent}, since {timeOf(session.startTime)}
           {!opened.startsWith(dayOf(session.startTime)) && ` on ${longDay(dayOf(session.startTime))}`}.
         </p>
+        <FormError error={stop.error} />
+        <FormError error={discard.error} />
+        <FormError error={draft.error} />
         <TextArea
           label="what came of it?"
           hint="optional. it goes on the report under this entry."
@@ -187,8 +184,8 @@ function StopDialog({
           autoFocus
         />
         {me?.drafting && (
-          <Button look="text" onClick={() => void draft()} disabled={drafting}>
-            {drafting ? 'drafting' : 'draft this with a language model'}
+          <Button look="text" onClick={() => draft.mutate()} disabled={draft.isPending}>
+            {draft.isPending ? 'drafting' : 'draft this with a language model'}
           </Button>
         )}
         <Input

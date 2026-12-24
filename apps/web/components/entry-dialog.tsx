@@ -95,12 +95,16 @@ export function EntryDialog({
     onClose();
   });
 
-  const remove = useAction(() => api('DELETE', `/sessions/${entry?.id}`), { done: onClose });
+  const remove = useAction(() => api('DELETE', `/sessions/${entry?.id}`), {
+    done: onClose,
+    quiet: true,
+  });
 
   return (
     <Dialog title={entry ? 'change entry' : 'add time'} onClose={onClose}>
       <form onSubmit={form.onSubmit} noValidate className="space-y-4">
         <FormError>{form.errors.form}</FormError>
+        <FormError error={remove.error} />
         {entry || fixedRoom ? (
           <input type="hidden" name="roomId" value={roomId} />
         ) : (

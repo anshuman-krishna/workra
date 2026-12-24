@@ -189,13 +189,17 @@ function TaskDialog({ task, onClose }: { task: PublicTask; onClose: () => void }
     await refetchAll();
     onClose();
   });
-  const remove = useAction(() => api('DELETE', `/tasks/${task.id}`), { done: onClose });
+  const remove = useAction(() => api('DELETE', `/tasks/${task.id}`), {
+    done: onClose,
+    quiet: true,
+  });
 
   return (
     <Dialog title="task" onClose={onClose}>
       <form onSubmit={form.onSubmit} noValidate>
         <fieldset disabled={!may('tasks.write')} className="space-y-4">
           <FormError>{form.errors.form}</FormError>
+          <FormError error={remove.error} />
           <Input
             label="title"
             name="title"
