@@ -1,0 +1,278 @@
+'use client';
+
+import type { UseQueryResult } from '@tanstack/react-query';
+import clsx from 'clsx';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
+import { messageOf } from '@/lib/api';
+
+type Look = 'solid' | 'line' | 'text';
+
+export const buttonClass = (look: Look = 'line', className?: string) =>
+  clsx(
+    'inline-flex items-center justify-center whitespace-nowrap disabled:opacity-50',
+    look === 'solid' && 'h-10 rounded bg-ink px-4 font-medium text-paper hover:opacity-85',
+    look === 'line' && 'h-10 rounded border border-faded px-4 font-medium hover:bg-shade',
+    look === 'text' && 'link min-h-6 text-sm',
+    className,
+  );
+
+export function Button({
+  look,
+  className,
+  type = 'button',
+  ...props
+}: ComponentProps<'button'> & { look?: Look }) {
+  return <button type={type} className={buttonClass(look, className)} {...props} />;
+}
+
+// deleting takes two clicks on the same spot instead of a dialog.
+export function ConfirmButton({
+  children,
+  sure = 'really?',
+  onConfirm,
+  ...props
+}: Omit<ComponentProps<typeof Button>, 'onClick'> & { sure?: string; onConfirm: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  return (
+    <Button
+      {...props}
+      className={clsx(props.className, armed && 'font-semibold text-bad')}
+      onClick={() => {
+        setArmed(!armed);
+        if (armed) onConfirm();
+      }}
+    >
+      {armed ? sure : children}
+    </Button>
+  );
+}
+
+interface FieldProps {
+  label: string;
+  error?: string;
+  hint?: ReactNode;
+  hideLabel?: boolean;
+  wrap?: string;
+}
+
+const control =
+  'w-full rounded border border-faded/60 bg-sheet px-3 text-ink placeholder:text-faded aria-[invalid=true]:border-bad';
+
+function useField({ label, error, hint, hideLabel, wrap }: FieldProps) {
+  const id = useId();
+  const note = error ?? hint;
+  return {
+    control: {
+      id,
+      'aria-invalid': error ? true : undefined,
+      'aria-describedby': note ? `${id}-note` : undefined,
+    },
+    render: (input: ReactNode) => (
+      <div className={wrap}>
+        <label htmlFor={id} className={hideLabel ? 'sr-only' : 'mb-1 block text-sm font-medium'}>
+          {label}
+        </label>
+        {input}
+        {note && (
+          <p
+            id={`${id}-note`}
+            role={error ? 'alert' : undefined}
+            className={clsx('mt-1 text-sm', error ? 'text-bad' : 'text-faded')}
+          >
+            {note}
+          </p>
+        )}
+      </div>
+    ),
+  };
+}
+
+export function Input({
+  label,
+  error,
+  hint,
+  hideLabel,
+  wrap,
+  className,
+  ...props
+}: FieldProps & ComponentProps<'input'>) {
+  const field = useField({ label, error, hint, hideLabel, wrap });
+  return field.render(
+    <input {...field.control} className={clsx(control, 'h-10', className)} {...props} />,
+  );
+}
+
+export function TextArea({
+  label,
+  error,
+  hint,
+  hideLabel,
+  wrap,
+  className,
+  ...props
+}: FieldProps & ComponentProps<'textarea'>) {
+  const field = useField({ label, error, hint, hideLabel, wrap });
+  return field.render(
+    <textarea rows={3} {...field.control} className={clsx(control, 'py-2', className)} {...props} />,
+  );
+}
+
+export function Select({
+  label,
+  error,
+  hint,
+  hideLabel,
+  wrap,
+  className,
+  ...props
+}: FieldProps & ComponentProps<'select'>) {
+  const field = useField({ label, error, hint, hideLabel, wrap });
+  return field.render(
+    <select {...field.control} className={clsx(control, 'h-10 pr-2', className)} {...props} />,
+  );
+}
+
+export function FormError({ children }: { children?: string }) {
+  return children ? (
+    <p role="alert" className="border-l-2 border-bad pl-3 text-bad">
+      {children}
+    </p>
+  ) : null;
+}
+
+// mounted means open.
+export function Dialog({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={id}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(e) => e.target === ref.current && onClose()}
+      className="m-auto max-h-[92dvh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto rounded border border-rule bg-sheet p-0 text-ink shadow-sheet backdrop:bg-[rgb(10_16_22/0.45)]"
+    >
+      <div className="p-5 sm:p-7">
+        <div className="mb-5 flex items-baseline justify-between gap-4">
+          <h2 id={id}>{title}</h2>
+          <Button look="text" onClick={onClose}>
+            close
+          </Button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+export function PageHead({
+  title,
+  lead,
+  children,
+}: {
+  title: ReactNode;
+  lead?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+      <div>
+        <h1>{title}</h1>
+        {lead && <p className="mt-2 max-w-[60ch] text-faded">{lead}</p>}
+      </div>
+      {children && <div className="flex flex-wrap items-end gap-3">{children}</div>}
+    </div>
+  );
+}
+
+export function Section({
+  title,
+  aside,
+  children,
+  className,
+}: {
+  title: string;
+  aside?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={className}>
+      <div className="flex items-baseline justify-between gap-4 border-b border-ink pb-2">
+        <h2>{title}</h2>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export const Empty = ({ children }: { children: ReactNode }) => (
+  <p className="max-w-[60ch] py-5 text-faded">{children}</p>
+);
+
+export function Loaded<T>({
+  query,
+  children,
+}: {
+  query: UseQueryResult<T>;
+  children: (data: T) => ReactNode;
+}) {
+  if (query.data !== undefined) return children(query.data);
+  if (query.isError) {
+    return (
+      <div role="alert" className="py-5">
+        {messageOf(query.error)}.{' '}
+        <Button look="text" onClick={() => void query.refetch()}>
+          try again
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <p role="status" className="py-5 text-faded">
+      loading
+    </p>
+  );
+}
+
+export function CopyButton({ text, children = 'copy' }: { text: string; children?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => setCopied(true));
+      }}
+    >
+      {copied ? 'copied' : children}
+    </Button>
+  );
+}

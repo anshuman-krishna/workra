@@ -1,73 +1,41 @@
 import type { Config } from 'tailwindcss';
 
-const config: Config = {
-  darkMode: ['class'],
-  content: [
-    './app/**/*.{ts,tsx}',
-    './components/**/*.{ts,tsx}',
-    './hooks/**/*.{ts,tsx}',
-    './lib/**/*.{ts,tsx}',
-  ],
+export default {
+  content: ['./app/**/*.tsx', './components/**/*.tsx', './lib/**/*.tsx'],
   theme: {
-    container: {
-      center: true,
-      padding: '1.5rem',
-      screens: { '2xl': '1280px' },
+    // replaces the default palette, so a colour that isn't on this list can't creep in.
+    colors: {
+      transparent: 'transparent',
+      current: 'currentColor',
+      paper: 'var(--paper)',
+      sheet: 'var(--sheet)',
+      shade: 'var(--shade)',
+      ink: 'var(--ink)',
+      faded: 'var(--faded)',
+      rule: 'var(--rule)',
+      mark: 'var(--mark)',
+      'on-mark': 'var(--on-mark)',
+      bad: 'var(--bad)',
+      heat: {
+        0: 'var(--heat-0)',
+        1: 'var(--heat-1)',
+        2: 'var(--heat-2)',
+        3: 'var(--heat-3)',
+        4: 'var(--heat-4)',
+      },
     },
+    fontFamily: {
+      sans: ['"Libre Franklin Variable"', 'system-ui', 'sans-serif'],
+      heading: ['"Besley Variable"', 'Georgia', 'serif'],
+    },
+    borderRadius: { none: '0', DEFAULT: '2px', full: '9999px' },
+    boxShadow: { sheet: '0 12px 40px rgb(10 16 22 / 0.28)' },
     extend: {
-      colors: {
-        border: 'hsl(var(--border))',
-        input: 'hsl(var(--input))',
-        ring: 'hsl(var(--ring))',
-        background: 'hsl(var(--background))',
-        foreground: 'hsl(var(--foreground))',
-        primary: {
-          DEFAULT: 'hsl(var(--primary))',
-          foreground: 'hsl(var(--primary-foreground))',
-        },
-        secondary: {
-          DEFAULT: 'hsl(var(--secondary))',
-          foreground: 'hsl(var(--secondary-foreground))',
-        },
-        destructive: {
-          DEFAULT: 'hsl(var(--destructive))',
-          foreground: 'hsl(var(--destructive-foreground))',
-        },
-        muted: {
-          DEFAULT: 'hsl(var(--muted))',
-          foreground: 'hsl(var(--muted-foreground))',
-        },
-        accent: {
-          DEFAULT: 'hsl(var(--accent))',
-          foreground: 'hsl(var(--accent-foreground))',
-        },
-        card: {
-          DEFAULT: 'hsl(var(--card))',
-          foreground: 'hsl(var(--card-foreground))',
-        },
-      },
-      borderRadius: {
-        lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)',
-      },
-      keyframes: {
-        'accordion-down': {
-          from: { height: '0' },
-          to: { height: 'var(--radix-accordion-content-height)' },
-        },
-        'accordion-up': {
-          from: { height: 'var(--radix-accordion-content-height)' },
-          to: { height: '0' },
-        },
-      },
-      animation: {
-        'accordion-down': 'accordion-down 0.2s ease-out',
-        'accordion-up': 'accordion-up 0.2s ease-out',
+      fontSize: {
+        sm: ['0.8125rem', '1.25rem'],
+        base: ['0.9375rem', '1.5rem'],
+        lg: ['1.0625rem', '1.6rem'],
       },
     },
   },
-  plugins: [require('tailwindcss-animate')],
-};
-
-export default config;
+} satisfies Config;

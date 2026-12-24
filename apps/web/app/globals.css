@@ -2,70 +2,107 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ink on ledger paper. one colour, the marker, and it only ever means "this one": the
+   running timer, the page you're on, today. */
 @layer base {
   :root {
-    --background: 40 30% 97%;
-    --foreground: 20 14% 12%;
+    color-scheme: light dark;
 
-    --card: 0 0% 100%;
-    --card-foreground: 20 14% 12%;
+    --paper: light-dark(#f3f6f1, #13191e);
+    --sheet: light-dark(#fbfcfa, #1a2228);
+    --shade: light-dark(#e7ede5, #202a31);
+    --ink: light-dark(#18222c, #e3e9e3);
+    --faded: light-dark(#55626b, #99a6ab);
+    --rule: light-dark(#cbd5cd, #303c44);
+    --mark: light-dark(#fbd24e, #dcae34);
+    --on-mark: #18222c;
+    --bad: light-dark(#a52a24, #f0918a);
 
-    --primary: 20 14% 18%;
-    --primary-foreground: 40 30% 97%;
-
-    --secondary: 30 20% 92%;
-    --secondary-foreground: 20 14% 18%;
-
-    --muted: 30 15% 94%;
-    --muted-foreground: 20 10% 42%;
-
-    --accent: 30 25% 90%;
-    --accent-foreground: 20 14% 18%;
-
-    --destructive: 0 62% 45%;
-    --destructive-foreground: 40 30% 97%;
-
-    --border: 30 15% 87%;
-    --input: 30 15% 87%;
-    --ring: 20 14% 18%;
-
-    --radius: 0.5rem;
+    --heat-0: light-dark(#e7ede5, #1d262c);
+    --heat-1: light-dark(#c3cfcb, #2f4048);
+    --heat-2: light-dark(#8fa1a3, #4d666e);
+    --heat-3: light-dark(#566b75, #7f9ca2);
+    --heat-4: light-dark(#1f3140, #c6d8d6);
   }
 
-  .dark {
-    --background: 20 14% 10%;
-    --foreground: 40 25% 94%;
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
 
-    --card: 20 14% 13%;
-    --card-foreground: 40 25% 94%;
+  *,
+  ::before,
+  ::after {
+    border-color: var(--rule);
+  }
 
-    --primary: 40 25% 94%;
-    --primary-foreground: 20 14% 13%;
+  body {
+    @apply bg-paper font-sans text-base text-ink antialiased;
+  }
 
-    --secondary: 20 10% 18%;
-    --secondary-foreground: 40 25% 94%;
+  h1,
+  h2,
+  h3 {
+    @apply font-heading;
+    font-weight: 600;
+    text-wrap: balance;
+  }
 
-    --muted: 20 10% 18%;
-    --muted-foreground: 30 10% 62%;
+  h1 {
+    @apply text-3xl leading-tight sm:text-4xl;
+  }
 
-    --accent: 20 10% 20%;
-    --accent-foreground: 40 25% 94%;
+  h2 {
+    @apply text-xl;
+  }
 
-    --destructive: 0 62% 50%;
-    --destructive-foreground: 40 25% 94%;
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
 
-    --border: 20 10% 22%;
-    --input: 20 10% 22%;
-    --ring: 40 25% 94%;
+  ::selection {
+    background: var(--mark);
+    color: var(--on-mark);
+  }
+
+  input[type='checkbox'] {
+    accent-color: var(--ink);
   }
 }
 
-@layer base {
-  * {
-    @apply border-border;
+@layer components {
+  /* a highlighter stroke through the lower half of the word. */
+  .marked {
+    background: linear-gradient(transparent 58%, var(--mark) 58%, var(--mark) 92%, transparent 92%);
   }
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-feature-settings: 'rlig' 1, 'calt' 1;
+  :root[data-theme='dark'] .marked,
+  .marked {
+    text-decoration-line: none;
+  }
+
+  .link {
+    @apply underline decoration-rule underline-offset-4 hover:decoration-ink;
+  }
+
+  /* a sum: one line above it, two below. */
+  .total {
+    border-top: 1px solid var(--ink);
+    border-bottom: 3px double var(--ink);
+  }
+
+  .figures {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

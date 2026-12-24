@@ -1,8 +1,30 @@
 /** @type {import('next').NextConfig} */
-const nextConfig = {
+export default {
   reactStrictMode: true,
-  transpilePackages: ['@workra/shared'],
   output: 'standalone',
+  poweredByHeader: false,
+  transpilePackages: ['@workra/shared'],
+  async headers() {
+    // the content security policy needs a fresh nonce per request, see proxy.ts.
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+        ],
+      },
+      { source: '/r/:token', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
+    ];
+  },
+  async redirects() {
+    // where these pages used to live.
+    return [
+      { source: '/dashboard', destination: '/today', permanent: false },
+      { source: '/reports', destination: '/rooms', permanent: false },
+    ];
+  },
 };
-
-export default nextConfig;

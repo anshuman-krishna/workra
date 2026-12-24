@@ -1,27 +1,14 @@
-'use client';
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { Wordmark } from '@/components/wordmark';
 
-import { useEffect, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAuthStore } from '@/lib/auth/store';
-
-export default function AuthLayout({ children }: { children: ReactNode }) {
-  const router = useRouter();
-  const hydrated = useAuthStore((s) => s.hydrated);
-  const user = useAuthStore((s) => s.user);
-
-  useEffect(() => {
-    if (hydrated && user) router.replace('/dashboard');
-  }, [hydrated, user, router]);
-
+export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-16">
-      <div className="w-full max-w-md">
-        <div className="mb-8 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">workra</h1>
-          <p className="mt-1 text-sm text-muted-foreground">clarity in every working hour</p>
-        </div>
-        {children}
-      </div>
+    <main className="mx-auto w-full max-w-sm px-6 py-[12vh]">
+      <Link href="/" className="mb-12 inline-block text-3xl leading-none" aria-label="workra, home">
+        <Wordmark />
+      </Link>
+      {children}
     </main>
   );
 }
