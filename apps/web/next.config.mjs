@@ -4,6 +4,8 @@ export default {
   // a folder that runs without node_modules. only the docker image wants one.
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   poweredByHeader: false,
+  // there are no pictures to resize, so the endpoint that does it stays off.
+  images: { unoptimized: true },
   transpilePackages: ['@workra/shared'],
   async headers() {
     // the content security policy needs a fresh nonce per request, see proxy.ts.

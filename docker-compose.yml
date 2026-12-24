@@ -1,57 +1,86 @@
+# everything behind one https address. it reads two files: .env here, and apps/api/.env.
+# the readme says what goes in them.
 services:
-  mongo:
-    image: mongo:7
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
     environment:
-      MONGO_INITDB_ROOT_USERNAME: workra
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-workra_dev}
-      MONGO_INITDB_DATABASE: workra
+      DOMAIN: ${DOMAIN:-localhost}
     volumes:
-      - mongo-data:/data/db
-
-  api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-    ports:
-      - "4000:4000"
-    env_file:
-      - apps/api/.env
-    environment:
-      - MONGODB_URI=mongodb://workra:${MONGO_PASSWORD:-workra_dev}@mongo:27017/workra?authSource=admin
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [front]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
-      - mongo
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
 
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-    ports:
-      - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
-    depends_on:
-      - api
+    restart: unless-stopped
+    networks: [front]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
-  # reverse proxy (optional, for production with https)
-  # uncomment to enable:
-  # caddy:
-  #   image: caddy:2-alpine
-  #   ports:
-  #     - "80:80"
-  #     - "443:443"
-  #   volumes:
-  #     - ./Caddyfile:/etc/caddy/Caddyfile
-  #     - caddy-data:/data
-  #     - caddy-config:/config
-  #   environment:
-  #     - DOMAIN=${DOMAIN:-localhost}
-  #   depends_on:
-  #     - api
-  #     - web
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: apps/api/.env
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      WEB_ORIGIN: ${WEB_ORIGIN:-https://${DOMAIN:-localhost}}
+      MONGODB_URI: mongodb://workra:${MONGO_PASSWORD:?put one in .env}@mongo:27017/workra?authSource=admin
+      # caddy is the only way in, so what it says about the visitor's address can be believed.
+      TRUST_PROXY: "1"
+      STORAGE_LOCAL_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    networks: [front, back]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: workra
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?put one in .env}
+    volumes:
+      - mongo-data:/data/db
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+networks:
+  front:
+  # no way out and no way in. only the api is on both.
+  back:
+    internal: true
 
 volumes:
   mongo-data:
-  # caddy-data:
-  # caddy-config:
+  uploads:
+  caddy-data:
+  caddy-config:

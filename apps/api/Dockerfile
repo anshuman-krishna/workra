@@ -1,28 +1,32 @@
-FROM node:20-slim AS base
+# from the root of the repository: docker build -f apps/api/Dockerfile .
+FROM node:24-slim AS manifests
 WORKDIR /app
-ENV NODE_ENV=production
-
-# install dependencies for the full monorepo so workspace resolution works
-FROM base AS deps
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
-RUN npm ci --workspace=apps/api --workspace=packages/shared --include-workspace-root
 
-# build shared package
-FROM deps AS build
+# nothing here needs its install script to work, so none of them get to run.
+FROM manifests AS build
+RUN npm ci --ignore-scripts --no-audit --no-fund --workspace @workra/api
 COPY packages/shared packages/shared
-RUN npm run build --workspace=packages/shared
-
-# production image
-FROM base AS runner
-COPY --from=deps /app/node_modules node_modules
-COPY --from=deps /app/apps/api/node_modules apps/api/node_modules
-COPY --from=deps /app/packages/shared/node_modules packages/shared/node_modules
-COPY --from=build /app/packages/shared packages/shared
 COPY apps/api apps/api
-COPY package.json ./
+RUN npm run build --workspace @workra/api
 
+FROM manifests AS modules
+RUN npm ci --ignore-scripts --no-audit --no-fund --workspace @workra/api --omit=dev
+
+FROM node:24-slim
+ENV NODE_ENV=production STORAGE_LOCAL_DIR=/data/uploads
+WORKDIR /app
+COPY --from=modules /app ./
+COPY --from=build /app/apps/api/dist apps/api/dist
+COPY apps/api/assets apps/api/assets
+# a volume mounted here starts out with this owner.
+RUN mkdir -p /data/uploads && chown node:node /data/uploads
 WORKDIR /app/apps/api
+USER node
 EXPOSE 4000
-CMD ["node", "--import", "tsx", "src/server.ts"]
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --start-interval=1s \
+  CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT ?? 4000}/api/v1/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "--enable-source-maps", "dist/server.js"]

@@ -1,10 +1,13 @@
-node_modules
-.next
-.git
-*.md
-.env
-.env.*
-!.env.example
-uploads
-dist
-.turbo
+# names what goes in, not what stays out. a list of exceptions is how a .env ends up in an
+# image.
+*
+!package.json
+!package-lock.json
+!apps
+!packages
+**/node_modules
+**/.next
+**/dist
+**/uploads
+**/.env*
+**/*.tsbuildinfo

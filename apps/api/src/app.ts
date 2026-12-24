@@ -51,6 +51,8 @@ export function createApp(): Express {
       // the web app can live on another origin and downloads files from here.
       crossOriginResourcePolicy: { policy: 'cross-origin' },
       referrerPolicy: { policy: 'no-referrer' },
+      // helmet's version speaks for every subdomain too. that is for whoever does the https.
+      strictTransportSecurity: false,
     }),
   );
   app.use(
