@@ -75,8 +75,15 @@ export const passwordLimiter = limiter({
   failuresOnly: true,
 });
 
-// every page load refreshes once, so this is looser than login.
-export const refreshLimiter = limiter({ name: 'refresh', windowMs: MINUTE, limit: 60, key: byIp });
+// every page load refreshes once, and a whole office can share an address. so only refused
+// tokens count, the rest is left to the global limit.
+export const refreshLimiter = limiter({
+  name: 'refresh',
+  windowMs: MINUTE,
+  limit: 30,
+  key: byIp,
+  failuresOnly: true,
+});
 
 // 31^10 codes, 10 wrong guesses per quarter hour.
 export const inviteLimiter = limiter({

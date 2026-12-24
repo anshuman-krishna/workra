@@ -51,6 +51,21 @@ describe('the api as a whole', () => {
     expect(statuses.at(-1)).toBe(429);
   });
 
+  it('counts refused refreshes, not people reloading a page', async () => {
+    const refresh = (token: string) =>
+      request(app).post('/api/v1/auth/refresh').set('Cookie', `workra_refresh=${token}`);
+    let { refreshToken: token } = await newUser();
+    for (let n = 0; n < 40; n += 1) {
+      const res = await refresh(token);
+      expect(res.status).toBe(200);
+      token = /workra_refresh=([^;]+)/.exec(res.headers['set-cookie'][0])![1];
+    }
+    const forged = [];
+    for (let n = 0; n < 31; n += 1) forged.push((await refresh(`${token}x`)).status);
+    expect(forged.at(0)).toBe(401);
+    expect(forged.at(-1)).toBe(429);
+  });
+
   it('takes operators in a query string as text, or not at all', async () => {
     const { owner, roomId } = await newRoom();
     const get = (query: string) =>
