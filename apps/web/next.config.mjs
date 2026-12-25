@@ -4,7 +4,7 @@ export default {
   // a folder that runs without node_modules. only the docker image wants one.
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   poweredByHeader: false,
-  // there are no pictures to resize, so the endpoint that does it stays off.
+  // the few pictures are in the size they are shown in, so the endpoint that resizes stays off.
   images: { unoptimized: true },
   transpilePackages: ['@workra/shared'],
   // next dev would write an AGENTS.md into the project, for either of these.

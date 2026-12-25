@@ -5,6 +5,13 @@ a workspace for freelancers, one room per client. the hours, tasks, files and me
 i built this for myself. i kept losing context between a timer app, a notes doc, and whatever chat thread the client was in.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/front-dark.webp">
+  <img src="docs/front.webp" alt="the front page: a room with a door, over it the name of a client, behind it the next room and the next client, and at the very end a statement on the wall">
+</picture>
+
+one room per client, one statement at the end. the front page takes that at its word: scrolling walks through the rooms, and the sheet on the last wall is a real statement.
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/today-dark.png">
   <img src="docs/today.png" alt="the start page with a clock running, the log of the day, what is coming up, the hours of this week and what the others did">
 </picture>
@@ -90,10 +97,10 @@ npm run dev:web      # port 3000
 npm run lint
 npm run typecheck
 npm test             # the api tests use a real mongodb, in memory
-npm run test:e2e     # builds both apps and works in them as a desktop and as a phone
+npm run test:e2e     # builds both apps and works in them, in three browsers and on two phones
 ```
 
-the last one needs `npx playwright install chromium` once. ci runs all of these on every push, and starts the docker setup from scratch as well.
+the last one needs `npx playwright install` once. ci runs all of these on every push, and starts the docker setup from scratch as well.
 
 ```
 apps/api           express, mongoose, socket.io
@@ -110,6 +117,7 @@ a few things that are the way they are for a reason:
 - days belong to whoever is looking. an evening in new york isn't filed under tomorrow because the server lives in utc. a statement says which time zone it means.
 - a shared link is a copy from the moment it was made. a later correction doesn't change what the client was sent.
 - the sign-in cookie changes each time it is used. when an old one turns up again later, somebody has a copy, and that sign-in ends for both of them.
+- the rooms on the front page are drawn without a library, and the light in them is worked out beforehand. `node apps/web/scripts/bake-rooms.ts` follows rays through them for about a minute and leaves a picture of 128 kb. it has to run again when somebody moves a wall in `apps/web/scene/plan.ts`, and a test notices if it didn't. whoever asked for less motion or has no graphics chip gets still pictures, and without webgl it is a page like any other.
 - uploads are judged by their bytes and not by what the browser says they are, and programs are turned away. a download link lasts two minutes.
 
 ## what it doesn't do

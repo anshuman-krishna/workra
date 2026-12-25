@@ -102,6 +102,20 @@
   .figures {
     font-variant-numeric: tabular-nums;
   }
+
+  /* a picture for each of the two looks. the other one isn't shown, and so isn't loaded. */
+  :root:not([data-theme='dark']) .by-night,
+  :root[data-theme='dark'] .by-day {
+    display: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) .by-night {
+      display: block;
+    }
+    :root:not([data-theme]) .by-day {
+      display: none;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

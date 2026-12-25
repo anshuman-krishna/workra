@@ -1,0 +1,145 @@
+.story {
+  position: relative;
+  isolation: isolate;
+}
+
+.stage {
+  display: none;
+}
+
+.stop {
+  padding: 5rem 1.25rem 0;
+}
+
+.opening {
+  padding-top: 0;
+}
+
+.opening > .pinned {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100svh;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 6rem 3rem;
+}
+
+.hang {
+  padding: 5rem 1.25rem 0;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+}
+
+.sheet > :first-child {
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(10 16 22 / 0.25), 0 10px 30px rgb(10 16 22 / 0.16);
+}
+
+/* paper stays paper at night. under a lamp it is a little yellow. */
+.story[data-scene] .sheet {
+  --sheet: light-dark(#fbfcfa, #ece2c8);
+  --ink: #18222c;
+  --faded: light-dark(#55626b, #5a5e59);
+  --rule: light-dark(#cbd5cd, #cdc1a2);
+}
+
+@media (min-width: 861px) {
+  .stop,
+  .hang {
+    padding-inline: 9vw;
+  }
+}
+
+/* with the rooms behind it, the words come one stop at a time */
+.story[data-scene] .behind {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+}
+
+.story[data-scene] .stage {
+  position: sticky;
+  top: 0;
+  display: block;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  opacity: 0;
+  transition: opacity 0.7s;
+}
+
+.story[data-drawn] .stage {
+  opacity: 1;
+}
+
+/* a stop is as long as the way to the next one. its words stay in their place for the first part
+   of that, and fade before the walk through the door */
+.story[data-scene] .stop {
+  height: 175vh;
+  padding-top: 0;
+}
+
+.story[data-scene] .opening {
+  height: 140vh;
+}
+
+.story[data-scene] .pinned {
+  position: sticky;
+  top: 0;
+  display: flex;
+  min-height: 100vh;
+  min-height: 100svh;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 6rem 3rem;
+}
+
+.story[data-scene] .pinned[data-gone]:not(:focus-within) {
+  pointer-events: none;
+}
+
+.story[data-scene] .pinned:focus-within {
+  opacity: 1 !important;
+}
+
+.story[data-scene='live'] .approach {
+  height: calc(120vh + var(--beyond, 0px));
+}
+
+/* without the walk there, the statement is on the page and not on the wall */
+.story[data-scene='still'] .hang {
+  position: relative;
+  margin-top: 40vh;
+  background: var(--paper);
+}
+
+/* pinned from the first moment: far away, at the end of all the doors, it is this same element */
+.story[data-scene='live'] .hang {
+  position: sticky;
+  bottom: 0;
+  height: 100vh;
+  height: 100svh;
+  padding: 0 1.25rem;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.story[data-scene='live'] .sheet {
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.story[data-scene='live'][data-near] .sheet {
+  pointer-events: auto;
+}
+
+@media (max-width: 860px), (max-aspect-ratio: 9/10) {
+  .story[data-scene] .pinned {
+    justify-content: flex-start;
+    padding-top: 5.25rem;
+  }
+}
