@@ -31,7 +31,7 @@ export function Providers({ children }: { children: ReactNode }) {
           unstyled: true,
           classNames: {
             toast: 'w-full rounded bg-ink px-4 py-3 text-sm font-medium text-paper shadow-lifted',
-            error: 'border-l-4 border-mark',
+            error: '!bg-bad',
             icon: 'hidden',
           },
         }}

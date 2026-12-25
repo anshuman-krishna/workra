@@ -135,7 +135,7 @@ function Invites() {
         <div
           key={made.link}
           role="status"
-          {...intoView('mt-5 border-l-4 border-mark bg-sheet p-4')}
+          {...intoView('mt-5 rounded border border-faded bg-sheet p-4')}
         >
           <p className="mb-3">
             send this to one person. it works once, and it is only shown now.

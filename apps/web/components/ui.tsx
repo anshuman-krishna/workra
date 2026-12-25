@@ -146,7 +146,7 @@ export const intoView = (className: string) => ({
 export function FormError({ children, error }: { children?: string; error?: Error | null }) {
   const problem = error ? messageOf(error) : children;
   return problem ? (
-    <p role="alert" {...intoView('border-l-2 border-bad pl-3 text-bad')}>
+    <p role="alert" {...intoView('font-medium text-bad')}>
       {problem}
     </p>
   ) : null;
