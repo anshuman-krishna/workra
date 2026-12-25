@@ -5,8 +5,10 @@ a workspace for freelancers, one room per client. the hours, tasks, files and me
 i built this for myself. i kept losing context between a timer app, a notes doc, and whatever chat thread the client was in.
 
 <picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/front-still-dark.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/front-still.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/front-dark.webp">
-  <img src="docs/front.webp" alt="the front page: a room with a door, over it the name of a client, behind it the next room and the next client, and at the very end a statement on the wall">
+  <img src="docs/front.webp" alt="a walk through the front page: a room with a door, over it the name of a client, behind it the next room and the next client, and at the very end a statement on the wall, close enough to read">
 </picture>
 
 one room per client, one statement at the end. the front page takes that at its word: scrolling walks through the rooms, and the sheet on the last wall is a real statement.
