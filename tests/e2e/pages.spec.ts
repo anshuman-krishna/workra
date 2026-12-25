@@ -22,6 +22,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 }
 
 test('a name in one endless word wraps, and the numbers beside it stay whole', async ({ page, crew, room }) => {
+  // thirteen pages
+  test.slow();
   const word = 'Donaudampfschifffahrtsgesellschaftskapitänswitwenrente';
   const here = `/rooms/${room.id}`;
   await crew.owner.api('PATCH', here, { name: word, hourlyRate: 6500 });
