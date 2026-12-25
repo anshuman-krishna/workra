@@ -186,6 +186,8 @@ export async function createRooms(
   let frame = 0;
   let last = 0;
   let late = 0;
+  let early = 0;
+  let raises = 0;
   let tick = 0;
   const opened = Date.now();
 
@@ -257,10 +259,18 @@ export async function createRooms(
     const took = last === 0 ? 16 : now - last;
     last = now;
     late = took > 34 ? late + (took > 100 ? 3 : 1) : Math.max(0, late - 0.5);
-    if (late > 8) {
-      late = 0;
+    early = took < 22 ? early + 1 : 0;
+    // fewer dots first. if that doesn't help for a while either, the pictures stop moving
+    if (late > (quality < 0.5 ? 45 : 8)) {
       if (quality < 0.5) return rest();
+      late = 0;
       quality *= 0.75;
+      size();
+    } else if (quality < 1 && early > 120 && raises < 4) {
+      // it may have been busy with something else
+      early = 0;
+      raises += 1;
+      quality = Math.min(1, quality / 0.75);
       size();
     }
     const seconds = Math.min(0.05, took / 1000);
