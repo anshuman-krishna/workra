@@ -4,7 +4,16 @@ import { useQuery } from '@tanstack/react-query';
 import type { NewInvite, RoomMember } from '@workra/shared';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Button, ConfirmButton, CopyButton, Empty, Loaded, Section, Select } from '@/components/ui';
+import {
+  Button,
+  ConfirmButton,
+  CopyButton,
+  Empty,
+  intoView,
+  Loaded,
+  Section,
+  Select,
+} from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { dayOf, fullDay, relativeDay } from '@/lib/format';
@@ -123,7 +132,11 @@ function Invites() {
         </Button>
       </form>
       {made && (
-        <div className="mt-5 border-l-4 border-mark bg-sheet p-4" role="status">
+        <div
+          key={made.link}
+          role="status"
+          {...intoView('mt-5 border-l-4 border-mark bg-sheet p-4')}
+        >
           <p className="mb-3">
             send this to one person. it works once, and it is only shown now.
           </p>

@@ -135,18 +135,18 @@ export function Select({
   );
 }
 
-// on a phone the button can be a screen further down than the line that says what's wrong.
-const intoView = (line: HTMLElement | null) => line?.scrollIntoView({ block: 'nearest' });
+// the answer to a press can be a screen away from the button. this goes there, clear of the edge
+// and of the clock, which stays at the bottom of a phone and at the top of anything wider.
+const show = (answer: HTMLElement | null) => answer?.scrollIntoView({ block: 'nearest' });
+export const intoView = (className: string) => ({
+  ref: show,
+  className: clsx('scroll-my-5 max-sm:scroll-mb-20 sm:scroll-mt-20', className),
+});
 
 export function FormError({ children, error }: { children?: string; error?: Error | null }) {
   const problem = error ? messageOf(error) : children;
   return problem ? (
-    <p
-      ref={intoView}
-      role="alert"
-      // clear of the edge, and of the clock, which stays at the top on anything wider.
-      className="scroll-my-5 border-l-2 border-bad pl-3 text-bad sm:scroll-mt-20"
-    >
+    <p role="alert" {...intoView('border-l-2 border-bad pl-3 text-bad')}>
       {problem}
     </p>
   ) : null;
@@ -178,7 +178,7 @@ export function Dialog({
         onClose();
       }}
       onMouseDown={(e) => e.target === ref.current && onClose()}
-      className="m-auto max-h-[92dvh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto rounded border border-rule bg-sheet p-0 text-ink shadow-lifted backdrop:bg-[rgb(10_16_22/0.45)]"
+      className="m-auto max-h-[92dvh] w-[min(34rem,calc(100vw-1.5rem))] scroll-pb-24 overflow-y-auto rounded border border-rule bg-sheet p-0 text-ink shadow-lifted backdrop:bg-[rgb(10_16_22/0.45)]"
     >
       <div className="p-5 sm:p-7">
         <div className="mb-5 flex items-baseline justify-between gap-4">
@@ -192,6 +192,14 @@ export function Dialog({
     </dialog>
   );
 }
+
+// the buttons under a long form. where it doesn't fit they stay in sight, and it fades out behind
+// them.
+export const DialogActions = ({ children }: { children: ReactNode }) => (
+  <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center justify-between gap-4 bg-sheet px-5 pb-5 pt-2 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-sheet sm:-mx-7 sm:-mb-7 sm:px-7 sm:pb-7">
+    {children}
+  </div>
+);
 
 export function PageHead({
   title,

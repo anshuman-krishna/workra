@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { expect, PASSWORD, signIn, test } from './fixtures';
+import { expect, inSight, PASSWORD, signIn, test } from './fixtures';
 
 const contents = async (page: Page, button: string) => {
   const [file] = await Promise.all([
@@ -59,6 +60,7 @@ test('an invite lets one person in, once, and removing them ends it on the spot'
   await signIn(page, crew.owner, `/rooms/${room.id}/people`);
   await page.getByLabel('as a').selectOption('client');
   await page.getByRole('button', { name: 'make a link' }).click();
+  await inSight(page.getByText('or read out the code'));
   const link = await page.getByText('/join/').innerText();
 
   const guest = await elsewhere();
@@ -67,7 +69,7 @@ test('an invite lets one person in, once, and removing them ends it on the spot'
   await guest.getByRole('link', { name: 'create an account' }).click();
   await expect(guest.getByText('your invite opens right after')).toBeVisible();
   await guest.getByLabel('your name').fill('Greta Holm');
-  await guest.getByLabel('email').fill(`greta-${Date.now()}@example.com`);
+  await guest.getByLabel('email').fill(`greta-${randomUUID()}@example.com`);
   await guest.getByLabel('password').fill(PASSWORD);
   await guest.getByRole('button', { name: 'create account' }).click();
   await expect(guest.getByText('is inviting you in as a client')).toBeVisible();

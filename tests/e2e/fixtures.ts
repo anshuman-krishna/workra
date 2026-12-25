@@ -6,6 +6,7 @@ import {
   test as base,
   type BrowserContext,
   type BrowserContextOptions,
+  type Locator,
   type Page,
 } from '@playwright/test';
 
@@ -59,6 +60,18 @@ async function signUp(origin: string, name: string) {
 }
 
 type Role = 'owner' | 'collaborator' | 'client';
+
+// inside the window, and not behind the clock or anything else.
+export const inSight = (what: Locator) =>
+  expect
+    .poll(() =>
+      what.evaluate((element) => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        const middle = document.elementFromPoint(left + width / 2, top + height / 2);
+        return top >= 0 && top + height <= innerHeight && element.contains(middle);
+      }),
+    )
+    .toBe(true);
 
 // what browsers say about things that aren't wrong with a page
 const NOT_OURS = new RegExp(

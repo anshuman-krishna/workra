@@ -10,13 +10,23 @@ import {
   type SessionChange,
 } from '@workra/shared';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { z } from 'zod';
 import { api } from '@/lib/api';
-import { dayOf, formatDuration, fullDay, timeOf, today } from '@/lib/format';
+import { dayOf, fullDay, howLong, longDay, timeOf, today } from '@/lib/format';
 import { useForm } from '@/lib/form';
 import { useRefetchAll, useWorkRooms } from '@/lib/hooks';
 import { changesQuery, tasksQuery, useAction } from '@/lib/queries';
-import { Button, ConfirmButton, Dialog, FormError, Input, Select, TextArea } from './ui';
+import {
+  Button,
+  ConfirmButton,
+  Dialog,
+  DialogActions,
+  FormError,
+  Input,
+  Select,
+  TextArea,
+} from './ui';
 
 const clock = z.string().regex(/^\d\d:\d\d$/, 'pick a time');
 
@@ -93,6 +103,7 @@ export function EntryDialog({
     else await api('POST', '/sessions', { roomId: v.roomId, ...text, ...times });
     await refetchAll();
     onClose();
+    toast(entry ? 'saved' : `added, ${howLong(length)} on ${longDay(v.day)}`);
   });
 
   const remove = useAction(() => api('DELETE', `/sessions/${entry?.id}`), {
@@ -152,7 +163,7 @@ export function EntryDialog({
         </div>
         {length > 0 && (
           <p className="text-sm text-faded">
-            {length < 60_000 ? 'less than a minute' : formatDuration(length)}
+            {howLong(length)}
             {when.to < when.from && ', ending the next day'}
           </p>
         )}
@@ -195,7 +206,7 @@ export function EntryDialog({
           />
           bill this to the client
         </label>
-        <div className="flex items-center justify-between gap-4 pt-2">
+        <DialogActions>
           <Button type="submit" look="solid" disabled={form.busy}>
             {entry ? 'save changes' : 'add entry'}
           </Button>
@@ -204,7 +215,7 @@ export function EntryDialog({
               delete entry
             </ConfirmButton>
           )}
-        </div>
+        </DialogActions>
       </form>
       {entry && <Trail sessionId={entry.id} tasks={tasks ?? []} />}
     </Dialog>

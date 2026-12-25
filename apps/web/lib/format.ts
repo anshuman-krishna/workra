@@ -1,4 +1,4 @@
-import { dayFormat, shortDay } from '@workra/shared';
+import { dayFormat, formatDuration, shortDay } from '@workra/shared';
 
 export { formatDuration, fullDay, shortDay } from '@workra/shared';
 
@@ -31,6 +31,8 @@ export function relativeDay(day: string): string {
 export function timeOf(at: string | number, timeZone?: string): string {
   return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
 }
+
+export const howLong = (ms: number) => (ms < 60_000 ? 'less than a minute' : formatDuration(ms));
 
 export function stopwatch(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));

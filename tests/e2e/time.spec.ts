@@ -1,4 +1,4 @@
-import { expect, signIn, test } from './fixtures';
+import { expect, inSight, signIn, test } from './fixtures';
 
 test('the clock survives a reload, shows in every tab and ends up in the log', async ({ page, context, crew, room }) => {
   await signIn(page, crew.owner, `/rooms/${room.id}`);
@@ -22,6 +22,7 @@ test('the clock survives a reload, shows in every tab and ends up in the log', a
   await page.getByLabel('what came of it?').fill('clear as day');
   await page.getByRole('button', { name: 'stop and save' }).click();
   await expect(running).toHaveCount(0);
+  await expect(page.getByText('saved, less than a minute')).toBeVisible();
   await expect(tab.getByRole('region', { name: 'running timer' })).toHaveCount(0);
   const log = tab.getByRole('listitem').filter({ hasText: 'polish the lens' }).first();
   await expect(log).toContainText('clear as day');
@@ -115,7 +116,7 @@ test('time can be written in by hand, changed and taken out, and the entry remem
   await expect(row).toHaveCount(0);
 });
 
-test('a refused entry says why where it can be read, on a small phone too', async ({ page, crew, room }) => {
+test('on a small phone the button and every field can be seen, and why an entry is refused', async ({ page, crew, room }) => {
   const yesterday = new Date(Date.now() - 86_400_000);
   await crew.collaborator.api('POST', '/sessions', {
     roomId: room.id,
@@ -127,6 +128,11 @@ test('a refused entry says why where it can be read, on a small phone too', asyn
   await signIn(page, crew.collaborator, '/timesheet');
   await page.getByRole('button', { name: 'add time' }).click();
   const dialog = page.getByRole('dialog');
+  await inSight(dialog.getByRole('button', { name: 'add entry' }));
+  for (const field of await dialog.locator('input:visible, textarea, select').all()) {
+    await field.focus();
+    await inSight(field);
+  }
   await dialog.getByLabel('day').fill(yesterday.toLocaleDateString('sv'));
   await dialog.getByLabel('from').fill('00:00');
   await dialog.getByLabel('to', { exact: true }).fill('23:59');

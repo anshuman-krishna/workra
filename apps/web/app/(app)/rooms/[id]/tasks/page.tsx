@@ -15,6 +15,7 @@ import {
   Button,
   ConfirmButton,
   Dialog,
+  DialogActions,
   Empty,
   FormError,
   Input,
@@ -244,14 +245,14 @@ function TaskDialog({ task, onClose }: { task: PublicTask; onClose: () => void }
             />
           </div>
           {may('tasks.write') && (
-            <div className="flex items-center justify-between gap-4 pt-2">
+            <DialogActions>
               <Button type="submit" look="solid" disabled={form.busy}>
                 save
               </Button>
               <ConfirmButton look="text" sure="really delete it?" onConfirm={() => remove.mutate()}>
                 delete task
               </ConfirmButton>
-            </div>
+            </DialogActions>
           )}
         </fieldset>
       </form>

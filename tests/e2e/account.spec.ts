@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
@@ -46,7 +47,7 @@ test('a password stays out of the address, however slow the scripts are', async 
 test('a first day begins with a room', async ({ page }) => {
   await page.goto('/signup');
   await page.getByLabel('your name').fill('Nadia Brandt');
-  await page.getByLabel('email').fill(`nadia-${Date.now()}@example.com`);
+  await page.getByLabel('email').fill(`nadia-${randomUUID()}@example.com`);
   await page.getByLabel('password').fill('short');
   await page.getByRole('button', { name: 'create account' }).click();
   await expect(page.getByLabel('password')).toHaveAttribute('aria-invalid', 'true');

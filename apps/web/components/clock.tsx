@@ -5,8 +5,9 @@ import { startSessionSchema, type PublicRoom, type PublicSession } from '@workra
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import { dayOf, longDay, stopwatch, timeOf } from '@/lib/format';
+import { dayOf, howLong, longDay, stopwatch, timeOf } from '@/lib/format';
 import { useNow, useRefetchAll, useWorkRooms } from '@/lib/hooks';
 import { useForm } from '@/lib/form';
 import { draftText, meQuery, roomsQuery, timerQuery, useAction } from '@/lib/queries';
@@ -144,11 +145,11 @@ function StopDialog({
 
   const stop = useAction(
     () =>
-      api('POST', '/sessions/stop', {
+      api<{ session: PublicSession }>('POST', '/sessions/stop', {
         summary: summary.trim() || undefined,
         endTime: new Date(ended === opened ? pressed + skew : ended).toISOString(),
       }),
-    { quiet: true },
+    { done: (saved) => toast(`saved, ${howLong(saved.session.duration ?? 0)}`), quiet: true },
   );
   const discard = useAction(() => api('DELETE', `/sessions/${session.id}`), {
     done: 'thrown away',
