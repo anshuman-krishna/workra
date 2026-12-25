@@ -13,6 +13,10 @@ const api = E2E_URL ?? `http://localhost:${E2E_API_PORT}`;
 const logs = join(tmpdir(), `workra-e2e-${E2E_WEB_PORT}`);
 if (!E2E_URL) process.env.E2E_LOGS = logs;
 
+// the front page is a walk only where there is a graphics chip, otherwise it is still pictures.
+// chrome without a window has to be told to use the one of a mac
+const chip = process.platform === 'darwin' ? { launchOptions: { args: ['--use-angle=metal'] } } : {};
+
 export default defineConfig<object, Options>({
   testDir: 'tests/e2e',
   fullyParallel: true,
@@ -30,9 +34,18 @@ export default defineConfig<object, Options>({
   projects: [
     {
       name: 'desktop',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 } },
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 }, ...chip },
     },
-    { name: 'phone', use: devices['Pixel 7'] },
+    { name: 'phone', use: { ...devices['Pixel 7'], ...chip } },
+    {
+      name: 'firefox',
+      use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 860 } },
+    },
+    {
+      name: 'safari',
+      use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 860 } },
+    },
+    { name: 'iphone', use: devices['iPhone 15'] },
   ],
   webServer: E2E_URL
     ? undefined

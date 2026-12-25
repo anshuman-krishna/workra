@@ -23,7 +23,7 @@ export default function Overview() {
   const events = calendar.data?.events.filter((e) => e.date.slice(0, 10) >= now) ?? [];
 
   return (
-    <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[1fr_20rem]">
+    <div className="grid grid-cols-1 gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="space-y-12 lg:order-last">
         <Section title="this week">
           <p className="figures py-4">

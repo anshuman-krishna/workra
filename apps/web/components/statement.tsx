@@ -29,7 +29,7 @@ export function Statement({ report }: { report: SharedReport }) {
       </header>
 
       {billing && (billing.senderDetails || billing.clientDetails) && (
-        <div className="mb-10 grid gap-6 sm:grid-cols-2">
+        <div className="mb-10 grid grid-cols-1 gap-6 sm:grid-cols-2">
           {billing.senderDetails && <Details label="from" text={billing.senderDetails} />}
           {billing.clientDetails && <Details label="for" text={billing.clientDetails} />}
         </div>

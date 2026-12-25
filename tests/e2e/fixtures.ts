@@ -60,6 +60,21 @@ async function signUp(origin: string, name: string) {
 
 type Role = 'owner' | 'collaborator' | 'client';
 
+// what browsers say about things that aren't wrong with a page
+const NOT_OURS = new RegExp(
+  [
+    '^Failed to load resource', // refused requests are part of the app, and so is
+    'ERR_INTERNET_DISCONNECTED$', // a lost connection
+    'GPU stall due to ReadPixels', // taking a screenshot of a drawing
+    'software WebGL', // drawing without a graphics chip
+    'WebGL context was lost', // which one of the tests does on purpose
+    'classified as a bounce tracker', // firefox, about localhost
+    'not cross-origin isolated because', // safari, about a header nobody here needs
+    'WebSocket is closed before the connection', // safari, when a page is left while it connects
+    'Layout was forced before the page', // firefox, when a test looks at a page this early
+  ].join('|'),
+);
+
 export interface Options {
   api: string;
 }
@@ -117,7 +132,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         watched.on('weberror', (e) => complaints.push(String(e.error())));
         watched.on('console', (m) => {
           if (!['error', 'warning'].includes(m.type())) return;
-          if (/^Failed to load resource|ERR_INTERNET_DISCONNECTED$/.test(m.text())) return;
+          if (NOT_OURS.test(m.text())) return;
           complaints.push(m.text());
         });
         watched.on('response', (r) => {
@@ -168,5 +183,18 @@ export async function readsWell(page: Page) {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
-  expect(violations.map((v) => `${pathname} ${v.id}: ${v.nodes[0].html}`)).toEqual([]);
+  const wrong: string[] = [];
+  for (const { id, nodes } of violations) {
+    for (const { html, target } of nodes) {
+      // half of a button may just be under the bar at the bottom. then it isn't once one scrolls
+      const small = id === 'target-size' && typeof target[0] === 'string' ? target[0] : null;
+      if (small) {
+        await page.locator(small).evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        const again = await new AxeBuilder({ page }).include(small).withRules(['target-size']).analyze();
+        if (again.violations.length === 0) continue;
+      }
+      wrong.push(`${pathname} ${id}: ${html}`);
+    }
+  }
+  expect(wrong).toEqual([]);
 }

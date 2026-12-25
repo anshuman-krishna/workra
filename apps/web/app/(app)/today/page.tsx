@@ -51,7 +51,7 @@ const withoutRoomNames = (data: TodayResponse): TodayResponse => ({
 
 // for a client: no log and no hours, only what they came to find out.
 const Watching = ({ data }: { data: TodayResponse }) => (
-  <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[1fr_20rem]">
+  <div className="grid grid-cols-1 gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
     <Section title="what happened">
       {data.news.length > 0 ? (
         <ActivityList rows={data.news} />
@@ -69,7 +69,7 @@ function Working({ data }: { data: TodayResponse }) {
   const mayChange = useMayChange();
   const [open, setOpen] = useState<PublicSession>();
   return (
-    <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[1fr_20rem] lg:grid-rows-[auto_1fr]">
+    <div className="grid grid-cols-1 gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
       <div className="space-y-12 lg:row-span-2">
         <Section title="the log">
           {data.entries.length === 0 ? (

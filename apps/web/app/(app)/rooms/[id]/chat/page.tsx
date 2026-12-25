@@ -76,7 +76,7 @@ function Line({ message, follows }: { message: PublicMessage; follows: boolean }
   const remove = useAction(() => api('DELETE', `/messages/${message.id}`));
   const open = useAction((id: string) => openFile(id));
   return (
-    <div className="group grid grid-cols-[1fr_auto] gap-x-4 pt-3">
+    <div className="group grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 pt-3">
       <div className="min-w-0">
         {!follows && <p className="font-medium">{message.sender.displayName}</p>}
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content}</p>

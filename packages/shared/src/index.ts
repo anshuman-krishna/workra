@@ -1,3 +1,5 @@
+import './no-eval.ts';
+
 export * from './account.ts';
 export * from './activity.ts';
 export * from './dates.ts';

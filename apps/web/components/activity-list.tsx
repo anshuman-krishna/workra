@@ -22,7 +22,7 @@ export const ActivityList = ({ rows }: { rows: Row[] }) => (
     {rows.map((row) => {
       const tab = row.type === 'report_shared' ? 'report' : TAB[row.category];
       return (
-        <li key={row.id} className="grid grid-cols-[1fr_auto] gap-x-4 border-b border-rule py-3">
+        <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-b border-rule py-3">
           <div className="min-w-0 break-words">
             <p>
               <span className="font-medium">{row.user.displayName}</span> {row.title}

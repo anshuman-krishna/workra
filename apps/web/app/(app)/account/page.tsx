@@ -30,7 +30,7 @@ export default function AccountPage() {
       </PageHead>
       <Loaded query={query}>
         {({ user }) => (
-          <div className="grid gap-x-14 gap-y-14 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-14 gap-y-14 lg:grid-cols-2">
             <Profile user={user} />
             <div className="space-y-14">
               <Password />

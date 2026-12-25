@@ -56,7 +56,7 @@ function Settings({ billing }: { billing: RoomBilling }) {
   const archive = useAction((archived: boolean) => api('PATCH', `/rooms/${room.id}`, { archived }));
 
   return (
-    <div className="grid gap-x-14 gap-y-14 lg:grid-cols-[1fr_20rem]">
+    <div className="grid grid-cols-1 gap-x-14 gap-y-14 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <Section title="name and money">
         <form onSubmit={form.onSubmit} noValidate className="pt-5">
           <div className="max-w-xl space-y-5">

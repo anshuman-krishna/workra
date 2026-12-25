@@ -73,7 +73,7 @@ export default function RoomCalendarPage() {
           const most = Math.max(...days.map((d) => d.totalDuration), 1);
           const eventsOn = (date: string) => events.filter((e) => e.date.slice(0, 10) === date);
           return (
-            <div className="grid gap-x-14 gap-y-10 lg:grid-cols-[1fr_20rem]">
+            <div className="grid grid-cols-1 gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
               <table className="w-full table-fixed border-collapse">
                 <caption className="sr-only">hours and dates in {monthName(month)}</caption>
                 <thead>

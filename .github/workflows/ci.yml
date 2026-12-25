@@ -52,17 +52,26 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: desktop, engine: chromium }
+          - { project: phone, engine: chromium }
+          - { project: firefox, engine: firefox }
+          - { project: safari, engine: webkit }
+          - { project: iphone, engine: webkit }
     steps:
       - *checkout
       - *node
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
-      - run: npm run test:e2e
+      - run: npx playwright install --with-deps --only-shell ${{ matrix.engine }}
+      - run: npm run test:e2e -- --project ${{ matrix.project }}
       - &traces
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: traces-${{ github.job }}
+          name: traces-${{ github.job }}-${{ matrix.project || 'all' }}
           path: test-results
           retention-days: 7
 

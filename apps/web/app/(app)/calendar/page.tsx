@@ -131,7 +131,7 @@ function Year({
         </div>
       </div>
 
-      <div className="mt-12 grid gap-12 md:grid-cols-2">
+      <div className="mt-12 grid grid-cols-1 gap-12 md:grid-cols-2">
         <Section title={longDay(picked)}>
           {day ? (
             <Lines

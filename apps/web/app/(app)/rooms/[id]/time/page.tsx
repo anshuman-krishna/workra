@@ -32,7 +32,7 @@ export default function TimePage() {
           const days = Map.groupBy(sessions, (s) => dayOf(s.startTime));
           if (days.size === 0) return <Empty>no time in this room yet.</Empty>;
           return (
-            <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[1fr_20rem]">
+            <div className="grid grid-cols-1 gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
               <div className="space-y-10">
                 {[...days].map(([day, entries]) => (
                   <section key={day}>

@@ -123,7 +123,7 @@ function Report({ report }: { report: ReportResponse }) {
   });
 
   return (
-    <div className="grid items-start gap-x-10 gap-y-10 lg:grid-cols-[1fr_18rem]">
+    <div className="grid grid-cols-1 items-start gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="space-y-6 lg:order-last">
         <div className="flex flex-wrap gap-3">
           <Button look="solid" onClick={() => pdf.mutate()} disabled={pdf.isPending}>
