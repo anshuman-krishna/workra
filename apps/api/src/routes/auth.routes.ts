@@ -1,6 +1,6 @@
 import { Router, type CookieOptions, type Response } from 'express';
 import { loginSchema, signupSchema } from '@workra/shared';
-import { env, isProd } from '../config/env.js';
+import { cookieNeedsHttps, env } from '../config/env.js';
 import { sameOrigin } from '../middlewares/auth.js';
 import {
   loginAccountLimiter,
@@ -16,7 +16,7 @@ const COOKIE = 'workra_refresh';
 
 const cookieOptions: CookieOptions = {
   httpOnly: true,
-  secure: isProd,
+  secure: cookieNeedsHttps,
   sameSite: 'strict',
   domain: env.COOKIE_DOMAIN,
   // sent to these routes and nowhere else.

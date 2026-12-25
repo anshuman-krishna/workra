@@ -59,6 +59,19 @@ describe('settings', () => {
     ]);
   });
 
+  it('keeps the sign-in cookie to https, but for a build on one\'s own machine', async () => {
+    const needsHttps = async (NODE_ENV: string, WEB_ORIGIN: string) => {
+      await load({ ACCESS_TOKEN_SECRET: SECRET, NODE_ENV, WEB_ORIGIN });
+      return (await import('../../src/config/env.js')).cookieNeedsHttps;
+    };
+    expect(await needsHttps('production', 'https://app.example.com')).toBe(true);
+    expect(await needsHttps('production', 'http://app.example.com')).toBe(true);
+    expect(await needsHttps('production', 'http://localhost.example.com')).toBe(true);
+    expect(await needsHttps('production', 'https://localhost')).toBe(true);
+    expect(await needsHttps('production', 'http://localhost:3000')).toBe(false);
+    expect(await needsHttps('development', 'http://192.168.1.20:3000')).toBe(false);
+  });
+
   it('names what is missing for s3', async () => {
     await expect(load({ ACCESS_TOKEN_SECRET: SECRET, STORAGE_DRIVER: 's3' })).rejects.toThrow();
     for (const name of ['STORAGE_BUCKET', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY']) {

@@ -73,3 +73,7 @@ for (const [name, successor] of Object.entries(RETIRED)) {
 
 export const env = parsed.data;
 export const isProd = env.NODE_ENV === 'production';
+
+// the sign-in cookie only travels over https, except from a production build tried out on one's
+// own machine. safari doesn't keep such a cookie from http://localhost, the others do.
+export const cookieNeedsHttps = isProd && !/^http:\/\/localhost(:|\/|$)/.test(env.WEB_ORIGIN);
