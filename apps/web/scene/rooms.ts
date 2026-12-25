@@ -1,5 +1,5 @@
 import about from './baked/about.json';
-import { program } from './gl';
+import { program, SMALL, timeOf } from './gl';
 import { CLOCK, DOOR, LAMPS, QUAD_BYTES, ROOMS } from './plan';
 import { CLOCK_FRAGMENT, NAMES_FRAGMENT, NAMES_VERTEX, ROOMS_FRAGMENT, ROOMS_VERTEX, ROUND_FRAGMENT, ROUND_VERTEX } from './shaders';
 import { LAST, topAt, viewAt, type Screen, type View } from './walk';
@@ -54,7 +54,7 @@ export async function createRooms(
   const context = quick ?? canvas.getContext('webgl2', wish);
   if (!context) return null;
   const gl = context;
-  let still = calm || !quick;
+  let still = calm;
   const load = async (url: URL) => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url.pathname}: ${response.status}`);
@@ -175,6 +175,8 @@ export async function createRooms(
 
   let screen: Screen = { width: 1, height: 1, beside: true, wordsEnd: 0, sheet: { width: 1, height: 1 } };
   let quality = 1;
+  // a still picture may take a moment, but not longer than that
+  let most = Infinity;
   let wanted = 0;
   let story = 0;
   let wantedPast = 0;
@@ -254,7 +256,7 @@ export async function createRooms(
     frame = 0;
     const took = last === 0 ? 16 : now - last;
     last = now;
-    late = took > 34 ? late + 1 : Math.max(0, late - 0.5);
+    late = took > 34 ? late + (took > 100 ? 3 : 1) : Math.max(0, late - 0.5);
     if (late > 8) {
       late = 0;
       if (quality < 0.5) return rest();
@@ -287,12 +289,18 @@ export async function createRooms(
     draw();
   }
   function size(): void {
-    const ratio = Math.min(2, devicePixelRatio || 1) * quality;
+    const full = Math.min(2, devicePixelRatio || 1) * quality;
+    const ratio = Math.min(full, Math.sqrt(most / (screen.width * screen.height)));
     const [width, height] = [Math.round(screen.width * ratio), Math.round(screen.height * ratio)];
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
     }
+  }
+  const took = timeOf(gl, draw);
+  if (!quick || took > 12) {
+    still = true;
+    most = (SMALL * 300) / took;
   }
   const ends = new AbortController();
   // what ends as soon as the pictures are still

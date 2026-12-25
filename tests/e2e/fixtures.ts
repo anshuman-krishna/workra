@@ -67,6 +67,7 @@ const NOT_OURS = new RegExp(
     'ERR_INTERNET_DISCONNECTED$', // a lost connection
     'GPU stall due to ReadPixels', // taking a screenshot of a drawing
     'software WebGL', // drawing without a graphics chip
+    'Failed to create WebGL context', // firefox, which doesn't even try
     'WebGL context was lost', // which one of the tests does on purpose
     'classified as a bounce tracker', // firefox, about localhost
     'not cross-origin isolated because', // safari, about a header nobody here needs

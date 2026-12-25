@@ -8,6 +8,9 @@ const goTo = (page: Page, top: number) =>
 
 async function arrive(page: Page) {
   await page.goto('/');
+  // firefox doesn't draw without a graphics chip. the page is a plain one then, see below
+  const draws = await page.evaluate(() => document.createElement('canvas').getContext('webgl2') !== null);
+  test.skip(!draws, 'this browser has no webgl here');
   await expect(page.locator('[data-drawn]')).toBeAttached({ timeout: 20_000 });
 }
 

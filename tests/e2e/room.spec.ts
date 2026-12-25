@@ -7,8 +7,8 @@ const contents = async (page: Page, button: string) => {
     page.waitForEvent('download'),
     page.getByRole('button', { name: button, exact: true }).click(),
   ]);
-  // a mac may write an accent as a character of its own
-  return { name: file.suggestedFilename().normalize('NFC'), text: await readFile(await file.path(), 'utf8') };
+  // a mac may write an accent as a character of its own, and webkit on linux has no spaces
+  return { name: file.suggestedFilename().normalize('NFC').replaceAll('_', ' '), text: await readFile(await file.path(), 'utf8') };
 };
 
 test('a file uploaded again becomes the next version, and both can be read', async ({ page, crew, room, elsewhere }) => {
