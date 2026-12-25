@@ -24,7 +24,7 @@ import type {
   TodayResponse,
 } from '@workra/shared';
 import { toast } from 'sonner';
-import { api, messageOf, query } from './api';
+import { api, LONG, messageOf, query } from './api';
 import { zone } from './format';
 
 // everything about you is under ['me'] and everything in a room under ['room', id], so a
@@ -209,7 +209,7 @@ export const invitePreviewQuery = (code: string) =>
   });
 
 export const draftText = async (path: string, body?: unknown) =>
-  (await api<DraftResponse>('POST', path, body)).text;
+  (await api<DraftResponse>('POST', path, body, LONG)).text;
 
 // a change you make yourself refreshes everything on screen. it's a handful of small
 // requests, and it can't miss one.
