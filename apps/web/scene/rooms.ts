@@ -258,7 +258,8 @@ export async function createRooms(
     frame = 0;
     const took = last === 0 ? 16 : now - last;
     last = now;
-    late = took > 34 ? late + (took > 100 ? 3 : 1) : Math.max(0, late - 0.5);
+    // a phone that saves its battery draws thirty times a second, and that isn't late
+    late = took > 42 ? late + (took > 100 ? 3 : 1) : Math.max(0, late - 0.5);
     early = took < 22 ? early + 1 : 0;
     // fewer dots first. if that doesn't help for a while either, the pictures stop moving
     if (late > (quality < 0.5 ? 45 : 8)) {
